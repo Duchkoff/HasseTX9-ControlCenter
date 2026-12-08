@@ -32,7 +32,8 @@
 | --- | --- |
 | Arch, Manjaro, EndeavourOS | готовый `*.pkg.tar.zst` из релиза или `makepkg -si` в этой папке |
 | Debian, Ubuntu, Mint | `sudo apt install ./hassetx9-controlcenter_*_amd64.deb` из релиза |
-| Fedora, openSUSE | `sudo dnf install ./hassetx9-controlcenter-*.rpm` из релиза |
+| Fedora | `sudo dnf install ./hassetx9-controlcenter-*.rpm` из релиза |
+| openSUSE | `sudo zypper install ./hassetx9-controlcenter-*.rpm` из релиза |
 | Alpine | `sudo apk add --allow-untrusted ./hassetx9-controlcenter-*.apk` из релиза |
 | Любая система | `./install.sh` — ставит в `~/.local`, без root |
 

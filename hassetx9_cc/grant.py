@@ -127,11 +127,24 @@ def root_setup():
 
     _run(["udevadm", "control", "--reload-rules"])
     _run(["systemctl", "daemon-reload"])
+
+    # no modules at all? build the ones that travel with the app
+    drv = None
+    from . import driver
+    if not driver.have_hardware():
+        done, msg = driver.install()
+        drv = {"ok": done, "message": msg}
+        _run(["udevadm", "trigger", "--subsystem-match=leds"])
+        _run(["udevadm", "trigger", "--subsystem-match=usb"])
+
     _run(["systemctl", "enable", "--now", "hassetx9-cc-perms.service"])
+    if drv and drv["ok"]:
+        _run(["systemctl", "restart", "hassetx9-cc-perms.service"])
     fix_now(group)
 
     ok = core.writable()
-    print(json.dumps({"ok": True, "user": user, "group": group, "writable": ok}))
+    print(json.dumps({"ok": True, "user": user, "group": group, "writable": ok,
+                      "driver": drv}))
     return 0
 
 

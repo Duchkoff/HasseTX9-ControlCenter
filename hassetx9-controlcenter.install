@@ -1,0 +1,15 @@
+# Arch: the kernel modules travel in the package and DKMS builds them for the
+# running kernel. Without /dev/tuxedo_io the app has no keyboard backlight and
+# no fans, so this tries once; the app can repeat it later.
+post_install() {
+  hassetx9-controlcenter --install-driver || true
+}
+
+post_upgrade() {
+  hassetx9-controlcenter --install-driver || true
+}
+
+pre_remove() {
+  dkms remove -m hassetx9-drivers -v 4.25.2 --all >/dev/null 2>&1 || true
+  rm -rf /usr/src/hassetx9-drivers-4.25.2
+}

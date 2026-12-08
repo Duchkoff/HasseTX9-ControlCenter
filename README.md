@@ -26,7 +26,27 @@
 
 ## Установка
 
-Нужны Python 3, GTK 4 и libadwaita 1.2+ (на деле — GTK 4.10, libadwaita 1.4+).
+Всё, что нужно, лежит внутри: зависимости ставит установщик, а модули ядра для клавиатуры
+и вентиляторов (`tuxedo-drivers`, GPL-2.0) едут в пакете исходниками и собираются через DKMS
+под ваше ядро — отдельно ставить `tuxedo-drivers` не надо.
+
+**Одна команда на любом дистрибутиве:**
+
+```sh
+git clone https://github.com/Duchkoff/HasseTX9-ControlCenter
+cd HasseTX9-ControlCenter
+sudo ./install.sh
+```
+
+`install.sh` сам поставит GTK4/libadwaita, DKMS и заголовки ядра, соберёт модули, положит
+приложение в `/usr`, выдаст доступ к железу и включит фоновый сервис. На CachyOS (ядро
+собрано clang) он подставит `LLVM=1`, на остальных — обычный `make`.
+
+Без root, только себе в `~/.local` (зависимости и модули должны уже быть):
+
+```sh
+./install.sh --user
+```
 
 | Система | Как поставить |
 | --- | --- |
@@ -35,10 +55,10 @@
 | Fedora | `sudo dnf install ./hassetx9-controlcenter-*.rpm` из релиза |
 | openSUSE | `sudo zypper install ./hassetx9-controlcenter-*.rpm` из релиза |
 | Alpine | `sudo apk add --allow-untrusted ./hassetx9-controlcenter-*.apk` из релиза |
-| Любая система | `./install.sh` — ставит в `~/.local`, без root |
+| Любая система | `sudo ./install.sh` — ставит всё, включая модули |
 
-`./install.sh` ставит приложение в домашнюю папку и сразу добавляет его в меню приложений.
-Если пакетный менеджер уже поставил программу, `./install.sh` не нужен.
+Пакеты уже содержат исходники модулей: после установки они один раз собираются через DKMS
+(postinstall), и дальше DKMS пересобирает их сам при каждом обновлении ядра.
 
 ### Сборка пакетов
 
@@ -54,8 +74,11 @@ packaging/build.sh deb rpm    # только нужные
 ### После установки
 
 1. Откройте **HasseTX9 ControlCenter** из меню приложений.
-2. Нажмите **«Разрешить доступ»** (один раз, спросит пароль).
+2. Нажмите **«Разрешить доступ»** (один раз, спросит пароль). Если модулей не было,
+   эта же кнопка их соберёт — около минуты, окно покажет, что происходит.
 3. Готово. Подсветка и вентиляторы теперь ваши, без sudo.
+
+`sudo ./install.sh` делает шаг 2 сам, так что после него кнопка уже не нужна.
 
 Права выдаёт udev-правило `/etc/udev/rules.d/99-hassetx9-cc.rules` и одноразовый
 `hassetx9-cc-perms.service` (udev не может менять права в `/sys`, поэтому права
@@ -76,6 +99,8 @@ hassetx9-controlcenter --brightness 60
 hassetx9-controlcenter --mode rainbow  # static | rainbow | breathe
 hassetx9-controlcenter --daemon        # фоновый процесс (его запускает сервис)
 hassetx9-controlcenter --grant         # то же, что кнопка «Разрешить доступ», нужен root
+hassetx9-controlcenter --install-driver  # собрать модули из исходников в пакете (root, DKMS)
+hassetx9-controlcenter --driver-status   # есть ли уже клавиатура и /dev/tuxedo_io
 ```
 
 Например, горячая клавиша в Hyprland:
@@ -86,7 +111,8 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 
 ## Как это работает
 
-- Клавиатура Clevo — это `clevo_keyboard` из пакета `tuxedo-drivers`; светодиоды видны как
+- Клавиатура Clevo — это модули `tuxedo_keyboard` / `clevo_acpi` / `clevo_wmi`
+  (подмножество `tuxedo-drivers`, лежит в `driver/`); светодиоды видны как
   `/sys/class/leds/*kbd_backlight*` с `multi_intensity` (R G B).
 - Вентиляторы — `/dev/tuxedo_io` из `tuxedo_io`, те же ioctl, что в `tuxedo_io_ioctl.h`.
   Если драйвера нет, приложение пробует обычный `hwmon` с `pwm*`.
@@ -97,9 +123,11 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 
 ## Ограничения
 
-- Нужны модули `tuxedo-drivers` под текущее ядро. На ядрах с `CONFIG_MODULE_SIG_FORCE=y`
-  (например, `linux-cachyos-eac`) сторонние модули не загрузятся — подсветка и вентиляторы
-  работать не будут, это ограничение ядра, а не приложения.
+- Модули собираются из исходников, поэтому нужны заголовки ядра и компилятор (установщик их
+  ставит). При Secure Boot ключ DKMS надо один раз подтвердить: `mokutil --import /var/lib/dkms/mok.pub`.
+- На ядрах с `CONFIG_MODULE_SIG_FORCE=y` (например, `linux-cachyos-eac`) сторонние модули
+  не загрузятся вообще — подсветка и вентиляторы работать не будут, это ограничение ядра,
+  а не приложения. Обычное `linux-cachyos` работает.
 - Не запускайте одновременно с другим демоном подсветки/вентиляторов: два процесса будут
   перетягивать железо на себя. Для HasseTX9 ControlCenter держите
   `hassetx9-controlcenter --daemon`, для старой оболочки — её собственные `rice-rgb` / `rice-fans`.
@@ -113,8 +141,10 @@ per-fan auto/fixed speed. State lives in `~/.config/hassetx9-cc/state.json` and 
 applied by a small systemd user service. One-time permission setup is a button in the window
 (it runs `pkexec` and installs a udev rule plus a oneshot service).
 
-Install with the package for your distribution (`packaging/build.sh`), with `makepkg -si` on
-Arch, or with `./install.sh` into `~/.local` on anything else. CLI: `--off`, `--on`,
-`--toggle`, `--color`, `--brightness`, `--mode`, `--fans`, `--daemon`, `--grant`.
+Install with one command: `sudo ./install.sh` (it installs GTK4/libadwaita, DKMS, the kernel
+headers, builds the bundled tuxedo modules, installs the app and the access rule), or with the
+package for your distribution — the modules are inside it and DKMS builds them on install.
+`./install.sh --user` keeps everything in `~/.local`. CLI: `--off`, `--on`, `--toggle`,
+`--color`, `--brightness`, `--mode`, `--fans`, `--daemon`, `--grant`, `--install-driver`.
 
 MIT.

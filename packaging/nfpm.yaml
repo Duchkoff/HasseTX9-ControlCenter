@@ -3,7 +3,7 @@
 name: hassetx9-controlcenter
 arch: amd64
 platform: linux
-version: "1.0.0"
+version: "1.1.0"
 version_schema: semver
 section: utils
 priority: optional
@@ -13,6 +13,8 @@ description: |
   A small GTK4/libadwaita app: colour wheel, static/rainbow/breathe effects,
   a fan curve editor, per-fan auto or fixed speed, and a background daemon
   that keeps it all applied across reboots.
+  The kernel modules (tuxedo-drivers) travel inside the package and are built
+  with DKMS, so nothing else has to be installed by hand.
 vendor: HasseTX9
 homepage: https://github.com/Duchkoff/HasseTX9-ControlCenter
 license: MIT
@@ -23,14 +25,32 @@ contents:
       mode: 0755
   - src: hassetx9_cc
     dst: /usr/lib/hassetx9-cc/hassetx9_cc
+  - src: driver
+    dst: /usr/lib/hassetx9-cc/driver
   - src: dev.hassetx9.ControlCenter.desktop
     dst: /usr/share/applications/dev.hassetx9.ControlCenter.desktop
   - src: icons/hassetx9-controlcenter.svg
     dst: /usr/share/icons/hicolor/scalable/apps/hassetx9-controlcenter.svg
+  - src: icons/png/hassetx9-controlcenter-48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/hassetx9-controlcenter.png
+  - src: icons/png/hassetx9-controlcenter-64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/hassetx9-controlcenter.png
+  - src: icons/png/hassetx9-controlcenter-128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/hassetx9-controlcenter.png
+  - src: icons/png/hassetx9-controlcenter-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/hassetx9-controlcenter.png
+  - src: icons/png/hassetx9-controlcenter-512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/hassetx9-controlcenter.png
   - src: hassetx9-controlcenter.service
     dst: /usr/lib/systemd/user/hassetx9-controlcenter.service
   - src: README.md
     dst: /usr/share/doc/hassetx9-controlcenter/README.md
+  - src: LICENSE
+    dst: /usr/share/doc/hassetx9-controlcenter/LICENSE
+
+scripts:
+  postinstall: packaging/postinstall.sh
+  preremove: packaging/preremove.sh
 
 overrides:
   deb:
@@ -40,6 +60,7 @@ overrides:
       - gir1.2-gtk-4.0
       - gir1.2-adw-1
       - pkexec
+      - dkms
   rpm:
     depends:
       - python3
@@ -47,6 +68,7 @@ overrides:
       - gtk4
       - libadwaita
       - polkit
+      - dkms
   archlinux:
     depends:
       - python
@@ -54,9 +76,11 @@ overrides:
       - gtk4
       - libadwaita
       - polkit
+      - dkms
   apk:
     depends:
       - python3
       - py3-gobject3
       - gtk4.0
       - libadwaita
+      - dkms

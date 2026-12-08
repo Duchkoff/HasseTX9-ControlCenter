@@ -1,0 +1,9 @@
+# only what a Clevo/TUXEDO keyboard and its fans need: the ACPI and WMI backends,
+# the keyboard driver with its multicolour LEDs, and the ioctl for the fans
+obj-m += clevo_acpi.o
+obj-m += clevo_wmi.o
+obj-m += tuxedo_keyboard.o
+obj-m += uniwill_wmi.o
+
+obj-y += tuxedo_compatibility_check/
+obj-y += tuxedo_io/

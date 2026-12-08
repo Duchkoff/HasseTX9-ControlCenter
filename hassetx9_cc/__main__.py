@@ -1,5 +1,6 @@
 """hassetx9-controlcenter: one command for the window, the daemon and the root setup."""
 import os
+import json
 import sys
 
 from . import __version__
@@ -83,6 +84,16 @@ def main(argv=None):
     if "--grant" in args:
         from . import grant
         return grant.root_setup()
+    if "--install-driver" in args:
+        from . import driver
+        ok, msg = driver.install(force="--force" in args)
+        print(msg)
+        return 0 if ok else 1
+    if "--driver-status" in args:
+        from . import driver
+        print(json.dumps({"hardware": driver.have_hardware(),
+                          "sources": driver.driver_dir()}, ensure_ascii=False))
+        return 0
     if "--grant-check" in args:
         from . import core
         return 0 if core.access_ok() else 1
@@ -109,7 +120,8 @@ def main(argv=None):
             "  hassetx9-controlcenter                 the window\n"
             "  hassetx9-controlcenter --fans          the window, on the fan page\n"
             "  hassetx9-controlcenter --daemon        the effect and the fan curve, no window\n"
-            "  hassetx9-controlcenter --grant         root setup: udev rule and access to the hardware\n"
+            "  hassetx9-controlcenter --grant         root setup: udev rule, access and the driver if it is missing\n"
+            "  hassetx9-controlcenter --install-driver root: build the bundled tuxedo modules with DKMS\n"
             "  hassetx9-controlcenter --off / --on / --toggle\n"
             "  hassetx9-controlcenter --color '#7C4DFF' --brightness 80 --mode static|rainbow|breathe\n"
             "  hassetx9-controlcenter --install-service / --uninstall-service\n"

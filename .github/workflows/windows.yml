@@ -1,0 +1,68 @@
+name: windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the packer
+        run: pip install --disable-pip-version-check PySide6-Essentials pyinstaller
+
+      - name: Compile
+        run: python -m compileall -q windows
+
+      - name: Build the exe
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name HasseTX9ControlCenter
+          --icon windows/icon.ico
+          --paths windows
+          --add-data "icons;icons"
+          windows/run.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HasseTX9ControlCenter-windows
+          path: dist/HasseTX9ControlCenter.exe
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/HasseTX9ControlCenter.exe
+
+      - name: Publish the Windows preview
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-preview
+          name: HasseTX9 ControlCenter for Windows — preview
+          prerelease: true
+          body: |
+            Автоматическая сборка `windows/` из ветки `main`.
+
+            Скачайте `HasseTX9ControlCenter.exe` и запустите. Windows предупредит, что
+            издатель неизвестен — это нормально для сборки без подписи: «Подробнее» →
+            «Выполнить в любом случае». Для доступа к драйверу ACPI запускайте от имени
+            администратора.
+
+            Первый запуск: откройте меню **⋯ → Диагностика** и пришлите JSON — по нему
+            подтверждается протокол и доводится управление железом.
+
+            Automatic build of `windows/` from `main`. Unsigned, so SmartScreen may warn:
+            More info → Run anyway. Start it as administrator for the ACPI driver.
+          files: dist/HasseTX9ControlCenter.exe

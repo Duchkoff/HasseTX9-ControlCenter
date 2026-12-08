@@ -20,6 +20,13 @@
 
 `cc/hw.py` работает через этот драйвер, без вендорского Control Center и без DLL.
 
+## Скачать
+
+Готовый `HasseTX9ControlCenter.exe` (Windows 10/11, x64) — в релизе
+[windows-preview](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/tag/windows-preview).
+Ставить ничего не нужно. Сборка без подписи: SmartScreen → «Подробнее» → «Выполнить
+в любом случае», запуск от имени администратора — для доступа к драйверу ACPI.
+
 ## Как это выглядит
 
 | Клавиатура | Вентиляторы |

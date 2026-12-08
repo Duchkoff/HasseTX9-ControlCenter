@@ -1,0 +1,15 @@
+[Unit]
+Description=HasseTX9 ControlCenter: keyboard effect and fan curve
+Documentation=https://github.com/Duchkoff/HasseTX9-ControlCenter
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/hassetx9-controlcenter --daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,62 @@
+# nfpm config: turns one directory into a .deb, an .rpm, an .apk and an Arch package.
+# Build everything with: packaging/build.sh   (it downloads nfpm if it is not installed)
+name: hassetx9-controlcenter
+arch: amd64
+platform: linux
+version: "1.0.0"
+version_schema: semver
+section: utils
+priority: optional
+maintainer: HasseTX9 <269319671+Duchkoff@users.noreply.github.com>
+description: |
+  Keyboard backlight, effects and per-fan control for Clevo/TUXEDO laptops.
+  A small GTK4/libadwaita app: colour wheel, static/rainbow/breathe effects,
+  a fan curve editor, per-fan auto or fixed speed, and a background daemon
+  that keeps it all applied across reboots.
+vendor: HasseTX9
+homepage: https://github.com/Duchkoff/HasseTX9-ControlCenter
+license: MIT
+contents:
+  - src: hassetx9-controlcenter
+    dst: /usr/bin/hassetx9-controlcenter
+    file_info:
+      mode: 0755
+  - src: hassetx9_cc
+    dst: /usr/lib/hassetx9-cc/hassetx9_cc
+  - src: dev.hassetx9.ControlCenter.desktop
+    dst: /usr/share/applications/dev.hassetx9.ControlCenter.desktop
+  - src: icons/hassetx9-controlcenter.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/hassetx9-controlcenter.svg
+  - src: hassetx9-controlcenter.service
+    dst: /usr/lib/systemd/user/hassetx9-controlcenter.service
+  - src: README.md
+    dst: /usr/share/doc/hassetx9-controlcenter/README.md
+
+overrides:
+  deb:
+    depends:
+      - python3
+      - python3-gi
+      - gir1.2-gtk-4.0
+      - gir1.2-adw-1
+      - pkexec
+  rpm:
+    depends:
+      - python3
+      - python3-gobject
+      - gtk4
+      - libadwaita
+      - polkit
+  archlinux:
+    depends:
+      - python
+      - python-gobject
+      - gtk4
+      - libadwaita
+      - polkit
+  apk:
+    depends:
+      - python3
+      - py3-gobject3
+      - gtk4.0
+      - libadwaita

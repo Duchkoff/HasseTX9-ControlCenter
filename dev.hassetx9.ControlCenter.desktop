@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=HasseTX9 ControlCenter
+Name[ru]=HasseTX9 ControlCenter
+GenericName=Keyboard lighting and fans
+GenericName[ru]=Подсветка клавиатуры и вентиляторы
+Comment=Keyboard backlight, effects and per-fan control for Clevo/TUXEDO laptops
+Comment[ru]=Подсветка клавиатуры, эффекты и управление каждым вентилятором на ноутбуках Clevo/TUXEDO
+Exec=hassetx9-controlcenter
+Icon=hassetx9-controlcenter
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;backlight;rgb;lighting;fan;cooling;clevo;tuxedo;подсветка;клавиатура;вентилятор;
+StartupNotify=true
+StartupWMClass=dev.hassetx9.ControlCenter
+Actions=Off;On;
+
+[Desktop Action Off]
+Name=Turn the backlight off
+Name[ru]=Выключить подсветку
+Exec=hassetx9-controlcenter --off
+
+[Desktop Action On]
+Name=Turn the backlight on
+Name[ru]=Включить подсветку
+Exec=hassetx9-controlcenter --on

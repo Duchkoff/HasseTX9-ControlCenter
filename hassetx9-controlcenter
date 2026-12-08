@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""HasseTX9 ControlCenter launcher: finds the package next to itself (a checkout or ~/.local)."""
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+for cand in (here,
+             os.path.normpath(os.path.join(here, "..", "lib", "hassetx9-cc")),
+             os.path.join(here, "..", "..", "lib", "hassetx9-cc")):
+    if os.path.isdir(os.path.join(cand, "hassetx9_cc")):
+        sys.path.insert(0, cand)
+        break
+
+os.environ.setdefault("HASSETX9_CC_APP", os.path.realpath(__file__))
+
+from hassetx9_cc.__main__ import main  # noqa: E402
+
+sys.exit(main())

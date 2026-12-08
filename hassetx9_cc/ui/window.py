@@ -6,6 +6,7 @@ Adw.AboutWindow), so the app starts on Debian 12 and Ubuntu 24.04 too, not just 
 The layout is responsive: a two-column board (colour + effects, curve + fans) that folds into a single
 column when the window is narrow, and a live preview of the keyboard that paints the chosen effect.
 """
+import colorsys
 import math
 import os
 import subprocess
@@ -18,25 +19,73 @@ gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, Gio, GLib, Gdk  # noqa: E402
 
 from .. import core, fans, grant, services  # noqa: E402
+from .. import i18n  # noqa: E402
 from ..i18n import tr  # noqa: E402
 from .widgets import ColorWheel, CurveEditor  # noqa: E402
 
 CSS = """
-.card { border-radius: 18px; padding: 18px; }
-.hero { border-radius: 22px; padding: 16px; }
+.card {
+  border-radius: 20px;
+  padding: 18px;
+  background-color: alpha(currentColor, 0.045);
+  border: 1px solid alpha(currentColor, 0.07);
+}
+.hero {
+  border-radius: 26px;
+  padding: 18px;
+  border: 1px solid alpha(currentColor, 0.07);
+}
 .section { font-weight: 600; }
 .note { font-size: 0.92em; opacity: 0.62; }
-.big { font-size: 1.15em; font-weight: 700; }
+.big { font-size: 1.18em; font-weight: 700; }
 .mono { font-family: monospace; }
+.page-title { font-size: 1.65em; font-weight: 800; }
+.page-sub { opacity: 0.6; }
 .banner {
   background-color: alpha(currentColor, 0.09);
   border-radius: 14px;
   padding: 10px 12px;
 }
-.effect { padding: 10px 12px; border-radius: 14px; }
-.effect:checked { background-color: alpha(@accent_bg_color, 0.28); }
+.effect {
+  padding: 11px 14px;
+  border-radius: 16px;
+  border: 1px solid alpha(currentColor, 0.06);
+  background-color: alpha(currentColor, 0.03);
+  transition: background-color 140ms, border-color 140ms;
+}
+.effect:hover { background-color: alpha(currentColor, 0.075); }
+
+.effect .check { opacity: 0; transition: opacity 140ms; }
+.effect:checked .check { opacity: 1; }
+.chip { padding: 5px; border-radius: 999px; background: none; box-shadow: none; }
+.chip:hover { background-color: alpha(currentColor, 0.1); }
+.tile {
+  border-radius: 18px;
+  padding: 14px 16px;
+  background-color: alpha(currentColor, 0.035);
+  border: 1px solid alpha(currentColor, 0.06);
+}
+.temp { font-size: 1.9em; font-weight: 800; }
 .value { font-feature-settings: "tnum"; }
 """
+
+# the colours the quick row offers: hex, translation key, tooltip colour name
+PRESETS = (
+    ("#7C4DFF", "violet"), ("#4D8BFF", "blue"), ("#34D3C0", "mint"), ("#8BE04E", "lime"),
+    ("#FFD166", "gold"), ("#FF6B6B", "coral"), ("#FF8CA1", "rose"), ("#B8F1FF", "ice"),
+)
+
+
+def accent_pair(hexcolor):
+    """an accent taken from the chosen colour, but kept readable on the dark theme"""
+    r, g, b = (v / 255.0 for v in core.rgb_of(hexcolor))
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    s = max(0.55, s)
+    v = max(0.58, min(0.92, v))
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return core.hex_of((r * 255, g * 255, b * 255)), ("#141414" if lum > 0.58 else "#FFFFFF")
+
 
 
 class SplitColumns(Gtk.Box):
@@ -46,10 +95,17 @@ class SplitColumns(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
         self.threshold = threshold
         self._homogeneous = homogeneous
+        self._alive = True
         self.set_homogeneous(homogeneous)
+        self.connect("destroy", self._gone)
         GLib.timeout_add(140, self._poll)
 
+    def _gone(self, *_):
+        self._alive = False
+
     def _poll(self):
+        if not self._alive:
+            return False
         w = self.get_width()
         if w > 0:
             want = Gtk.Orientation.HORIZONTAL if w >= self.threshold else Gtk.Orientation.VERTICAL
@@ -146,7 +202,7 @@ class PreviewKeyboard(Gtk.DrawingArea):
 
     def __init__(self):
         super().__init__()
-        self.set_size_request(-1, 218)
+        self.set_size_request(-1, 184)
         self.set_hexpand(True)
         self.set_draw_func(self._draw)
         self.mode = "static"
@@ -303,9 +359,49 @@ def dim_label(text="", wrap=True):
     return lbl
 
 
+def page_heading(title, subtitle):
+    """a big title and a quiet line under it, so the page does not start with a bare card"""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    box.set_margin_top(4)
+    box.set_margin_bottom(2)
+    big = Gtk.Label(label=title, xalign=0)
+    big.add_css_class("page-title")
+    box.append(big)
+    sub = Gtk.Label(label=subtitle, xalign=0)
+    sub.add_css_class("page-sub")
+    sub.set_wrap(True)
+    box.append(sub)
+    return box
+
+
+class PresetButton(Gtk.Button):
+    """one quick colour: a dot that applies the colour on click"""
+
+    def __init__(self, hexcolor, name, on_pick):
+        super().__init__()
+        self.hexcolor = hexcolor
+        self.add_css_class("chip")
+        self.add_css_class("flat")
+        self.set_tooltip_text(name)
+        dot = Swatch(26)
+        dot.set_hex(hexcolor)
+        dot.set_can_target(False)
+        self.set_child(dot)
+        self.connect("clicked", lambda *_: on_pick(hexcolor))
+
+
+def preset_row(on_pick):
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    row.set_halign(Gtk.Align.CENTER)
+    for hexcolor, key in PRESETS:
+        row.append(PresetButton(hexcolor, tr("rgb.preset_" + key), on_pick))
+    return row
+
+
 def linked_box():
     box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
     box.add_css_class("linked")
+    box.add_css_class("modes")
     return box
 
 
@@ -345,8 +441,8 @@ class KeyboardPage(Gtk.ScrolledWindow):
 
         self.clamp = Adw.Clamp(maximum_size=980, tightening_threshold=620)
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.box.set_margin_top(20)
-        self.box.set_margin_bottom(20)
+        self.box.set_margin_top(16)
+        self.box.set_margin_bottom(16)
         self.box.set_margin_start(14)
         self.box.set_margin_end(14)
         self.clamp.set_child(self.box)
@@ -369,6 +465,7 @@ class KeyboardPage(Gtk.ScrolledWindow):
 
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.box.append(self.content)
+        self.content.append(page_heading(tr("rgb.title"), tr("page.keyboard.subtitle")))
 
         # ----- the hero: a keyboard that lights up -----
         hero = SplitColumns(threshold=640, spacing=18, homogeneous=False)
@@ -376,9 +473,16 @@ class KeyboardPage(Gtk.ScrolledWindow):
         hero.add_css_class("hero")
         self.content.append(hero)
 
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        left.set_hexpand(True)
+        left.set_valign(Gtk.Align.CENTER)
+        hero.append(left)
+
         self.preview = PreviewKeyboard()
         self.preview.set_valign(Gtk.Align.CENTER)
-        hero.append(self.preview)
+        left.append(self.preview)
+        self.presets = preset_row(self._pick_preset)
+        left.append(self.presets)
 
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         side.set_valign(Gtk.Align.CENTER)
@@ -421,11 +525,8 @@ class KeyboardPage(Gtk.ScrolledWindow):
         names.append(self.hex2)
         head.append(names)
         c1.append(head)
-        gap = Gtk.Box()
-        gap.set_vexpand(True)
-        c1.append(gap)
 
-        self.wheel = ColorWheel(240)
+        self.wheel = ColorWheel(214)
         self.wheel.set_halign(Gtk.Align.CENTER)
         self.wheel.connect("picked", self._on_wheel)
         self.wheel.connect("committed", self._on_wheel_done)
@@ -433,6 +534,9 @@ class KeyboardPage(Gtk.ScrolledWindow):
         hint = dim_label(tr("rgb.drag"))
         hint.set_halign(Gtk.Align.CENTER)
         c1.append(hint)
+        gap = Gtk.Box()
+        gap.set_vexpand(True)
+        c1.append(gap)
 
         brow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         brow.append(Gtk.Image.new_from_icon_name("display-brightness-symbolic"))
@@ -481,6 +585,7 @@ class KeyboardPage(Gtk.ScrolledWindow):
             t = self.toggles.get(st["mode"])
             if t is not None and not t.get_active():
                 t.set_active(True)
+            self.win.set_accent(st["color"])
             self._preview()
         finally:
             self._setting = False
@@ -524,6 +629,9 @@ class KeyboardPage(Gtk.ScrolledWindow):
                 h.add_css_class("note")
                 txt.append(h)
                 row.append(txt)
+                check = Gtk.Image.new_from_icon_name("object-select-symbolic")
+                check.add_css_class("check")
+                row.append(check)
                 btn.set_child(row)
                 if prev is not None:
                     btn.set_group(prev)
@@ -574,23 +682,32 @@ class KeyboardPage(Gtk.ScrolledWindow):
 
     def _on_wheel(self, _w, h, s):
         self._wheel_user = time.monotonic()
-        color = core.hex_of(core.hue_rgb(h, s, 1))
+        self._apply_color(core.hex_of(core.hue_rgb(h, s, 1)))
+        self._preview()
+
+    def _pick_preset(self, color):
+        self._wheel_user = time.monotonic()
+        self._apply_color(color)
+        self._save()
+
+    def _apply_color(self, color):
+        """the colour is used in four places: the state, the two hex labels, the wheel and the icons"""
         self.st["rgb"]["color"] = color
         self.st["rgb"]["mode"] = "static"
         self.st["rgb"]["on"] = True
         if self.st["rgb"]["brightness"] <= 0:
             self.st["rgb"]["brightness"] = 80
-        for w in (self.swatch,):
-            w.set_hex(color)
+        self.swatch.set_hex(color)
         self.hex.set_text(color)
         self.hex2.set_text(color)
+        self.wheel.set_color(*hsv_of(color))
         for icon in self.icons.values():
             icon.set_hex(color)
         if "static" in self.toggles and not self.toggles["static"].get_active():
             self._setting = True
             self.toggles["static"].set_active(True)
             self._setting = False
-        self._preview()
+        self.win.set_accent(color)
 
     def _on_wheel_done(self, _w):
         self._wheel_user = time.monotonic()
@@ -632,10 +749,10 @@ class KeyboardPage(Gtk.ScrolledWindow):
 
 class FanRow(Gtk.Box):
     def __init__(self, page, index):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.page = page
         self.index = index
-        self.add_css_class("card")
+        self.add_css_class("tile")
         self.set_margin_top(4)
         self.set_margin_bottom(4)
         self._setting = False
@@ -653,7 +770,13 @@ class FanRow(Gtk.Box):
         sp = Gtk.Box()
         sp.set_hexpand(True)
         top.append(sp)
+        self.temp = Gtk.Label(label="—", xalign=1)
+        self.temp.add_css_class("temp")
+        self.temp.add_css_class("value")
+        top.append(self.temp)
+        self.append(top)
 
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.modes = linked_box()
         self.auto = Gtk.ToggleButton(label=tr("fans.auto"))
         self.manual = Gtk.ToggleButton(label=tr("fans.manual"))
@@ -662,32 +785,30 @@ class FanRow(Gtk.Box):
         self.manual.connect("toggled", self._on_mode)
         self.modes.append(self.auto)
         self.modes.append(self.manual)
-        top.append(self.modes)
-        self.append(top)
+        row.append(self.modes)
+        sp2 = Gtk.Box()
+        sp2.set_hexpand(True)
+        row.append(sp2)
+        self.val = Gtk.Label(label="45%")
+        self.val.add_css_class("value")
+        self.val.add_css_class("section")
+        self.val.set_width_chars(4)
+        row.append(self.val)
+        self.append(row)
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        row.append(Gtk.Image.new_from_icon_name("power-profile-performance-symbolic"))
         self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.scale.set_draw_value(False)
         self.scale.set_hexpand(True)
         self.scale.set_valign(Gtk.Align.CENTER)
         self.scale.connect("value-changed", self._on_speed)
-        row.append(self.scale)
-        self.val = Gtk.Label(label="45%")
-        self.val.add_css_class("value")
-        self.val.set_width_chars(4)
-        row.append(self.val)
-        self.append(row)
+        self.append(self.scale)
 
     def update(self, fan, cfg):
         self.name.set_text(fan["name"])
-        bits = []
-        if fan.get("temp", -1) > 1:
-            bits.append("%d °C" % fan["temp"])
-        if fan.get("rpm", -1) > 0:
-            bits.append("%d rpm" % fan["rpm"])
-        bits.append("%d%%" % fan["speed"])
-        self.info.set_text(" · ".join(bits))
+        rpm = fan.get("rpm", -1)
+        self.info.set_text("%d rpm" % rpm if rpm > 0 else "")
+        self.info.set_visible(rpm > 0)
+        self.temp.set_text("%d°" % fan["temp"] if fan.get("temp", -1) > 1 else "—")
         self._setting = True
         try:
             auto = cfg["auto"]
@@ -729,8 +850,8 @@ class FansPage(Gtk.ScrolledWindow):
 
         self.clamp = Adw.Clamp(maximum_size=1020, tightening_threshold=640)
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.box.set_margin_top(20)
-        self.box.set_margin_bottom(20)
+        self.box.set_margin_top(16)
+        self.box.set_margin_bottom(16)
         self.box.set_margin_start(14)
         self.box.set_margin_end(14)
         self.clamp.set_child(self.box)
@@ -753,11 +874,12 @@ class FansPage(Gtk.ScrolledWindow):
 
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.box.append(self.content)
+        self.content.append(page_heading(tr("fans.title"), tr("page.fans.subtitle")))
 
-        board = SplitColumns(threshold=840, spacing=14, homogeneous=False)
+        board = SplitColumns(threshold=860, spacing=14, homogeneous=False)
         self.content.append(board)
 
-        c = card(10)
+        c = card(12)
         c.set_hexpand(True)
         board.append(c)
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -776,16 +898,17 @@ class FansPage(Gtk.ScrolledWindow):
         self.curve_switch.connect("notify::active", self._on_curve_switch)
         head.append(self.curve_switch)
         c.append(head)
-        self.editor = CurveEditor(230)
+        self.editor = CurveEditor(300)
         self.editor.set_hexpand(True)
+        self.editor.set_valign(Gtk.Align.FILL)
+        self.editor.set_vexpand(True)
         self.editor.set_points(self.st["fans"]["curve"])
         self.editor.connect("committed", self._on_curve)
         c.append(self.editor)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         right.set_hexpand(False)
-        right.set_size_request(360, -1)
-        right.append(title_label(tr("fans.title")))
+        right.set_size_request(380, -1)
         self.rows = []
         for i in range(3):
             row = FanRow(self, i)
@@ -793,6 +916,23 @@ class FansPage(Gtk.ScrolledWindow):
             right.append(row)
             self.rows.append(row)
         right.append(dim_label(tr("fans.per_fan_hint")))
+
+        help_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        help_card.add_css_class("tile")
+        help_card.append(title_label(tr("fans.help.title")))
+        for icon, key in (("input-mouse-symbolic", "fans.help.curve"),
+                          ("power-profile-balanced-symbolic", "fans.help.profile"),
+                          ("media-playlist-repeat-symbolic", "fans.help.keep")):
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            img = Gtk.Image.new_from_icon_name(icon)
+            img.add_css_class("note")
+            img.set_valign(Gtk.Align.START)
+            line.append(img)
+            lbl = dim_label(tr(key))
+            lbl.set_hexpand(True)
+            line.append(lbl)
+            help_card.append(line)
+        right.append(help_card)
         board.append(right)
 
         self._apply_state_to_ui()
@@ -883,16 +1023,29 @@ class MainWindow(Gtk.ApplicationWindow):
     def __init__(self, app, initial_page="keyboard"):
         super().__init__(application=app)
         self.set_title(tr("app.name"))
-        self.set_default_size(1060, 820)
+        self.set_default_size(1060, 830)
         self.set_size_request(420, 520)
         self._grant_proc = None
         self._mtime = state_mtime()
+        self._initial_page = initial_page
+        self._accent = ""
 
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.accent_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), self.accent_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
+        self._install_actions()
+        self._build(initial_page)
+        self.set_accent(core.load_state()["rgb"]["color"])
+        GLib.timeout_add(1200, self._tick)
+
+    def _build(self, page="keyboard"):
+        """the whole window: rebuilt in place when the language changes"""
         self.toast = Adw.ToastOverlay()
 
         self.header = Gtk.HeaderBar()
@@ -902,6 +1055,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.switcher.set_stack(self.stack)
         self.header.set_title_widget(self.switcher)
         menu = Gio.Menu()
+        langs = Gio.Menu()
+        langs.append(tr("lang.system"), "app.lang('')")
+        langs.append(tr("lang.ru"), "app.lang('ru')")
+        langs.append(tr("lang.en"), "app.lang('en')")
+        menu.append_submenu(tr("lang.menu"), langs)
         menu.append(tr("app.about"), "app.about")
         menu.append(tr("app.quit"), "app.quit")
         mb = Gtk.MenuButton()
@@ -916,20 +1074,63 @@ class MainWindow(Gtk.ApplicationWindow):
         self.stack.add_titled(self.fan_page, "fans", tr("page.fans"))
         self.toast.set_child(self.stack)
         self.set_child(self.toast)
-        if initial_page == "fans":
+        if page == "fans":
             self.stack.set_visible_child_name("fans")
 
+        self.kb_page.refresh()
+        self.fan_page.refresh()
+        services.ensure_running()
+
+    def _install_actions(self):
         about = Gio.SimpleAction.new("about", None)
         about.connect("activate", self._about)
         self.add_action(about)
         quit_action = Gio.SimpleAction.new("quit", None)
         quit_action.connect("activate", lambda *_: self.close())
         self.add_action(quit_action)
+        lang = Gio.SimpleAction.new_stateful(
+            "lang", GLib.VariantType.new("s"), GLib.Variant("s", i18n.preference()))
+        lang.connect("change-state", self._on_lang)
+        self.add_action(lang)
 
-        self.kb_page.refresh()
-        self.fan_page.refresh()
-        services.ensure_running()
-        GLib.timeout_add(1200, self._tick)
+    def _on_lang(self, action, value):
+        action.set_state(value)
+        i18n.set_language(value.get_string())
+        page = self.stack.get_visible_child_name() or "keyboard"
+        # rebuilding from inside the menu's own activate is not safe: do it when the popover is gone
+        GLib.idle_add(self._relang, page)
+
+    def _relang(self, page):
+        self._build(page)
+        self.toast_msg(tr("lang.changed"))
+        return False
+
+    def set_accent(self, hexcolor):
+        """the whole window takes the colour of the keyboard: switches, sliders, selected rows"""
+        bg, fg = accent_pair(hexcolor)
+        if bg == self._accent:
+            return
+        self._accent = bg
+        r, g, b = core.rgb_of(bg)
+
+        def rgba(a):
+            return "rgba(%d, %d, %d, %.2f)" % (r, g, b, a)
+
+        # the accent cannot be injected into libadwaita's own stylesheet, so every
+        # accent-tinted piece is restated here with the literal colour
+        self.accent_provider.load_from_data((
+            "@define-color accent_bg_color %(bg)s;\n"
+            "@define-color accent_color %(bg)s;\n"
+            "@define-color accent_fg_color %(fg)s;\n"
+            ".hero { background-image: linear-gradient(128deg, %(a26)s, rgba(0, 0, 0, 0) 62%%);"
+            " border-color: %(a34)s; }\n"
+            ".effect:checked { background-color: %(a30)s; border-color: %(a50)s; }\n"
+            ".modes button:checked { background-color: %(a42)s; }\n"
+            "switch:checked, scale > trough > highlight { background-color: %(bg)s; }\n"
+            "button.suggested-action { background-color: %(bg)s; color: %(fg)s; }\n"
+            "button.suggested-action:hover { background-color: %(bg)s; }\n"
+            % {"bg": bg, "fg": fg, "a26": rgba(0.26), "a30": rgba(0.30),
+               "a34": rgba(0.34), "a42": rgba(0.42), "a50": rgba(0.50)}).encode())
 
     def note_state_saved(self):
         self._mtime = state_mtime()

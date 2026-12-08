@@ -1,4 +1,10 @@
-"""i18n: two languages, no gettext. Russian is the default when the system speaks it."""
+"""i18n: two languages, no gettext.
+
+The language is picked from the saved preference first, then from the system locale.
+The menu writes the preference to ~/.config/hassetx9-cc/state.json, so the choice
+survives restarts and is the same for the window and the daemon.
+"""
+import json
 import os
 
 RU = {
@@ -55,6 +61,26 @@ RU = {
     "app.start": "Запускать в фоне",
     "app.start_hint": "Эффект подсветки и кривая вентиляторов работают, даже когда окно закрыто",
     "app.no_display": "Нет графического окружения",
+    "page.keyboard.subtitle": "Цвет, яркость и эффект — сразу на клавиатуре",
+    "page.fans.subtitle": "Кривая, температуры и скорость каждого вентилятора",
+    "rgb.presets": "Быстрый выбор",
+    "rgb.preset_ice": "Лёд",
+    "rgb.preset_mint": "Мята",
+    "rgb.preset_lime": "Лайм",
+    "rgb.preset_gold": "Золото",
+    "rgb.preset_coral": "Коралл",
+    "rgb.preset_rose": "Роза",
+    "rgb.preset_violet": "Фиалка",
+    "rgb.preset_blue": "Синий",
+    "fans.help.title": "Как это работает",
+    "fans.help.curve": "Тяните точки мышью, двойной клик — новая точка, правый клик — убрать.",
+    "fans.help.profile": "«По кривой» — вентилятор идёт за температурой, «Вручную» — держит свою скорость.",
+    "fans.help.keep": "Настройки сохраняются и работают в фоне, даже когда окно закрыто.",
+    "lang.menu": "Язык",
+    "lang.system": "Как в системе",
+    "lang.ru": "Русский",
+    "lang.en": "English",
+    "lang.changed": "Язык переключён",
 }
 
 EN = {
@@ -111,10 +137,67 @@ EN = {
     "app.start": "Keep running in the background",
     "app.start_hint": "The effect and the fan curve keep working while the window is closed",
     "app.no_display": "No graphical session",
+    "page.keyboard.subtitle": "Colour, brightness and effect — live on the keyboard",
+    "page.fans.subtitle": "The curve, the temperatures and the speed of every fan",
+    "rgb.presets": "Quick colours",
+    "rgb.preset_ice": "Ice",
+    "rgb.preset_mint": "Mint",
+    "rgb.preset_lime": "Lime",
+    "rgb.preset_gold": "Gold",
+    "rgb.preset_coral": "Coral",
+    "rgb.preset_rose": "Rose",
+    "rgb.preset_violet": "Violet",
+    "rgb.preset_blue": "Blue",
+    "fans.help.title": "How it works",
+    "fans.help.curve": "Drag the points with the mouse, double-click to add one, right-click to remove.",
+    "fans.help.profile": "“Follows the curve” tracks the temperature, “Fixed speed” holds a speed of its own.",
+    "fans.help.keep": "The settings are saved and keep working in the background while the window is closed.",
+    "lang.menu": "Language",
+    "lang.system": "Same as the system",
+    "lang.ru": "Русский",
+    "lang.en": "English",
+    "lang.changed": "Language switched",
 }
 
 
+_preference = None
+
+
+def _saved():
+    """the language chosen in the menu, "" when the system decides"""
+    global _preference
+    if _preference is None:
+        try:
+            with open(os.path.join(os.path.expanduser("~"), ".config", "hassetx9-cc",
+                                   "state.json")) as f:
+                _preference = (json.load(f).get("lang") or "").strip()
+        except Exception:
+            _preference = ""
+    return _preference
+
+
+def set_language(value):
+    """remember the choice in the state file, so the daemon and the next run use it too"""
+    global _preference
+    _preference = value or ""
+    try:
+        from . import core
+        st = core.load_state()
+        st["lang"] = _preference
+        core.save_state(st)
+    except Exception:
+        pass
+
+
+def preference():
+    """the saved choice: "ru", "en" or "" for the system locale"""
+    return _saved()
+
+
 def language():
+    pref = _saved()
+    if pref in ("ru", "en"):
+        return pref
     for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
         v = os.environ.get(var, "")
         if v:
@@ -123,6 +206,9 @@ def language():
 
 
 TABLE = {"ru": RU, "en": EN}
+
+# the short names the menu shows
+NAMES = {"ru": "Русский", "en": "English"}
 
 
 def tr(key, lang=None):

@@ -286,7 +286,7 @@ class CurveEditor(Gtk.DrawingArea):
 
         pts = self._series()
 
-        # a soft fill under the curve
+        # a soft gradient under the curve
         cr.new_path()
         cr.move_to(*self._xy(pts[0][0], pts[0][1]))
         for t, s in pts[1:]:
@@ -294,26 +294,36 @@ class CurveEditor(Gtk.DrawingArea):
         cr.line_to(*self._xy(110, 0))
         cr.line_to(*self._xy(20, 0))
         cr.close_path()
-        cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.10)
+        grad = cairo.LinearGradient(0, y0, 0, y0 + ph)
+        grad.add_color_stop_rgba(0, fg.red, fg.green, fg.blue, 0.22)
+        grad.add_color_stop_rgba(1, fg.red, fg.green, fg.blue, 0.02)
+        cr.set_source(grad)
         cr.fill()
 
-        cr.new_path()
-        for i, (t, s) in enumerate(pts):
-            x, y = self._xy(t, s)
-            if i == 0:
-                cr.move_to(x, y)
-            else:
-                cr.line_to(x, y)
-        cr.set_line_width(2.5)
-        cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.95)
-        cr.stroke()
+        # the line itself, with a soft glow under it
+        for width, alpha in ((7.0, 0.10), (3.0, 0.95)):
+            cr.new_path()
+            for i, (t, s) in enumerate(pts):
+                x, y = self._xy(t, s)
+                if i == 0:
+                    cr.move_to(x, y)
+                else:
+                    cr.line_to(x, y)
+            cr.set_line_width(width)
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.set_source_rgba(fg.red, fg.green, fg.blue, alpha)
+            cr.stroke()
 
         for t, s in self.points:
             x, y = self._xy(t, s)
-            cr.set_source_rgba(fg.red, fg.green, fg.blue, 1)
-            cr.arc(x, y, 6, 0, 2 * math.pi)
+            cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.35)
+            cr.arc(x, y, 9, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgba(0, 0, 0, 0.35)
-            cr.arc(x, y, 6, 0, 2 * math.pi)
+            cr.set_source_rgba(fg.red, fg.green, fg.blue, 1)
+            cr.arc(x, y, 5.5, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgba(0, 0, 0, 0.5)
             cr.set_line_width(1.5)
+            cr.arc(x, y, 5.5, 0, 2 * math.pi)
             cr.stroke()

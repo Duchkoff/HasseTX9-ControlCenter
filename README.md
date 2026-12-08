@@ -3,6 +3,8 @@
 Подсветка клавиатуры и вентиляторы ноутбуков Clevo / TUXEDO под Linux — отдельное приложение
 на GTK4 / libadwaita. Обычное окно, свой значок в меню приложений, никакой оболочки не нужно:
 работает в Hyprland, niri, GNOME, KDE, Xfce и выглядит нормально в любом разрешении.
+Интерфейс на русском и английском — язык переключается в меню **⋮ → Язык**, а акцент окна
+подстраивается под выбранный цвет подсветки.
 
 **Keyboard backlight, effects and fan control for Clevo/TUXEDO laptops on Linux.**
 
@@ -12,7 +14,8 @@
 
 ## Что умеет
 
-- Колесо цвета, яркость, включение и выключение подсветки.
+- Колесо цвета, восемь быстрых оттенков, яркость, включение и выключение подсветки.
+- Акцент интерфейса (переключатели, ползунки, выбранные строки) окрашивается в выбранный цвет.
 - Эффекты **Статичный**, **Радуга**, **Дыхание**. У клавиатуры с одной зоной прошивка эффектов
   не умеет, поэтому радугу и дыхание рисует фоновый процесс приложения.
 - Живой предпросмотр: клавиатура в окне светится выбранным цветом и эффектом.
@@ -23,6 +26,8 @@
   маленький пользовательский сервис `hassetx9-controlcenter.service` держит эффект и кривую.
 - Права на железо выдаются один раз: кнопка «Разрешить доступ» запускает `pkexec`,
   который кладёт правило udev и одноразовый сервис. Пароль больше не спрашивается.
+- Два языка: русский и английский. Выбор запоминается в `state.json` и переживает
+  перезапуск; по умолчанию язык берётся из локали системы.
 
 ## Установка
 
@@ -135,11 +140,17 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 
 ## English
 
+![Keyboard](screenshots/en-keyboard.png)
+
+![Fans](screenshots/en-fans.png)
+
 A standalone GTK4/libadwaita app for the keyboard backlight and the fans of Clevo/TUXEDO
-laptops. Colour wheel, brightness, static/rainbow/breathe effects, a draggable fan curve and
-per-fan auto/fixed speed. State lives in `~/.config/hassetx9-cc/state.json` and is kept
-applied by a small systemd user service. One-time permission setup is a button in the window
-(it runs `pkexec` and installs a udev rule plus a oneshot service).
+laptops. Colour wheel, eight quick colours, brightness, static/rainbow/breathe effects, a
+draggable fan curve and per-fan auto/fixed speed. The accent of the window follows the colour
+you pick. The interface speaks Russian and English — switch it in **⋮ → Language**; the choice
+is saved. State lives in `~/.config/hassetx9-cc/state.json` and is kept applied by a small
+systemd user service. One-time permission setup is a button in the window (it runs `pkexec`
+and installs a udev rule plus a oneshot service).
 
 Install with one command: `sudo ./install.sh` (it installs GTK4/libadwaita, DKMS, the kernel
 headers, builds the bundled tuxedo modules, installs the app and the access rule), or with the

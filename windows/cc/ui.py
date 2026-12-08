@@ -474,7 +474,7 @@ class FanCard(QFrame):
         left.setSpacing(2)
         self.name = QLabel(name)
         self.name.setObjectName("caption")
-        self.temp = QLabel("—")
+        self.temp = QLabel("—°")
         self.temp.setObjectName("big")
         self.rpm = QLabel("—")
         self.rpm.setObjectName("caption")
@@ -910,7 +910,7 @@ class Window(QWidget):
         self.fans = fans
         for card, key in zip(getattr(self, "fan_cards", []), ("cpu", "gpu")):
             data = fans[key]
-            card.temp.setText("%d°" % data["temp"] if data["temp"] else "—")
+            card.temp.setText("%d°" % data["temp"] if data["temp"] else "—°")
             card.rpm.setText("%d rpm" % data["rpm"] if data["rpm"] else "—")
 
     def _animate(self):

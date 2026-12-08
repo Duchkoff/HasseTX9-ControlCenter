@@ -20,6 +20,16 @@
 
 `cc/hw.py` работает через этот драйвер, без вендорского Control Center и без DLL.
 
+## Как это выглядит
+
+| Клавиатура | Вентиляторы |
+| --- | --- |
+| ![Клавиатура](screenshots/ru-keyboard.png) | ![Вентиляторы](screenshots/ru-fans.png) |
+
+| Keyboard | Fans |
+| --- | --- |
+| ![Keyboard](screenshots/en-keyboard.png) | ![Fans](screenshots/en-fans.png) |
+
 ## Что уже есть
 
 - Окно на PySide6: две страницы, колесо цвета, восемь быстрых оттенков, яркость,
@@ -29,7 +39,8 @@
 - Настройки — `%APPDATA%\HasseTX9CC\state.json`, формат тот же, что на Linux.
 - `--probe` печатает JSON с ответами моста и сохраняет его на рабочий стол.
 - Сборка `.exe` — GitHub Actions (`.github/workflows/windows.yml`), артефакт
-  `HasseTX9ControlCenter.exe`.
+  `HasseTX9ControlCenter.exe`; готовый файл кладётся в релиз **windows-preview**.
+- Один `.exe` (~26 МБ), ставить ничего не нужно, рядом лежит только иконка в ресурсах.
 
 ## Что нужно проверить на реальной Windows
 

@@ -26,13 +26,23 @@ jobs:
         run: python -m compileall -q windows
 
       - name: Build the exe
-        run: >
-          pyinstaller --noconfirm --clean --onefile --windowed
-          --name HasseTX9ControlCenter
-          --icon windows/icon.ico
-          --paths windows
-          --add-data "icons;icons"
-          windows/run.py
+        shell: pwsh
+        run: |
+          # PyInstaller's own PySide6 hook asks the Qt library where its plugins
+          # live; on some machines that probe fails and the exe starts without
+          # the "windows" platform plugin.  Shipping the four plugin folders
+          # explicitly makes the build independent of that probe.
+          $plugins = python -c "import PySide6, os; print(os.path.join(os.path.dirname(PySide6.__file__), 'plugins'))"
+          pyinstaller --noconfirm --clean --onefile --windowed `
+            --name HasseTX9ControlCenter `
+            --icon windows/icon.ico `
+            --paths windows `
+            --add-data "icons;icons" `
+            --add-data "$plugins\platforms;PySide6\plugins\platforms" `
+            --add-data "$plugins\styles;PySide6\plugins\styles" `
+            --add-data "$plugins\imageformats;PySide6\plugins\imageformats" `
+            --add-data "$plugins\iconengines;PySide6\plugins\iconengines" `
+            windows/run.py
 
       - uses: actions/upload-artifact@v4
         with:

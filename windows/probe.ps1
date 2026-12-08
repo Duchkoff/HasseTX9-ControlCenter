@@ -7,8 +7,8 @@
 #
 #   powershell -ExecutionPolicy Bypass -File .\probe.ps1
 #
-# If Windows says "access denied" while reading root\wmi, open PowerShell as
-# administrator and run it again.
+# If Windows says "access denied" while reading root\wmi or opening the bridge,
+# open PowerShell as administrator and run it again.
 
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
@@ -28,6 +28,7 @@ $result = [ordered]@{
     wmi        = @()
     thermal    = @()
     drivers    = @()
+    bridge     = [ordered]@{}
     errors     = @()
 }
 
@@ -111,7 +112,7 @@ foreach ($z in $tz) {
 # ---------- Clevo / TUXEDO drivers and services, if any ----------
 $drv = Try-Get {
     Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop |
-        Where-Object { $_.DeviceName -match "CLEVO|TUXEDO|WMI|ACPI" -or $_.DriverProviderName -match "CLEVO|TUXEDO" }
+        Where-Object { $_.DeviceName -match "CLEVO|TUXEDO|WMI|ACPI|ACPI Bridge" -or $_.DriverProviderName -match "CLEVO|TUXEDO|Insyde" }
 }
 foreach ($d in $drv) {
     $result.drivers += [ordered]@{
@@ -123,8 +124,100 @@ foreach ($d in $drv) {
     }
 }
 
+# ---------- the Insyde AcpiBridge, read-only ----------
+# The laptop's firmware talks to Clevo's ACPI _DSM (UUID 93f224e4-...).
+# The signed AcpiBridge driver exposes it through a device interface and one
+# private IOCTL.  This part opens that device and asks four getter commands;
+# no setter is called and nothing is written to the hardware.
+$bridge = [ordered]@{
+    guid       = "86994c74-ad43-4812-b7e7-0c420b5c5fd7"
+    interfaces = @()
+    opened     = $false
+    error      = ""
+    calls      = [ordered]@{}
+}
+$result.bridge = $bridge
+
+try {
+    Add-Type -Namespace CcNative -Name Bridge -MemberDefinition @"
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        public static extern uint CM_Get_Device_Interface_List_SizeW(out uint size, ref Guid guid, string devid, uint flags);
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        public static extern uint CM_Get_Device_Interface_ListW(ref Guid guid, string devid, [Out] char[] buffer, uint size, uint flags);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool DeviceIoControl(IntPtr handle, uint code, byte[] input, uint inputSize, byte[] output, uint outputSize, out uint returned, IntPtr overlapped);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool CloseHandle(IntPtr handle);
+"@
+
+    $guid = [Guid]"86994c74-ad43-4812-b7e7-0c420b5c5fd7"
+    $size = [uint32]0
+    $cr = [CcNative.Bridge]::CM_Get_Device_Interface_List_SizeW([ref]$size, [ref]$guid, $null, 0)
+    if ($cr -eq 0 -and $size -gt 2) {
+        $chars = New-Object char[] ([int]$size)
+        $cr = [CcNative.Bridge]::CM_Get_Device_Interface_ListW([ref]$guid, $null, $chars, $size, 0)
+        if ($cr -eq 0) {
+            $bridge.interfaces = @((-join $chars).Split([char]0) | Where-Object { $_ })
+        }
+    }
+
+    if ($bridge.interfaces.Count -gt 0) {
+        $handle = [CcNative.Bridge]::CreateFileW($bridge.interfaces[0], 0xC0000000, 3,
+            [IntPtr]::Zero, 3, 0x80, [IntPtr]::Zero)
+        if ($handle -eq [IntPtr]::Zero -or $handle.ToInt64() -eq -1) {
+            # read-only is enough for the getters
+            $handle = [CcNative.Bridge]::CreateFileW($bridge.interfaces[0], 0x80000000, 3,
+                [IntPtr]::Zero, 3, 0x80, [IntPtr]::Zero)
+        }
+        if ($handle -eq [IntPtr]::Zero -or $handle.ToInt64() -eq -1) {
+            $bridge.error = "open failed: " + [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        } else {
+            $bridge.opened = $true
+            # 0x0D specs, 0x52 bios features, 0x63 fan info, 0x3D white LED brightness
+            foreach ($cmd in 0x0D, 0x52, 0x63, 0x3D) {
+                $entry = [ordered]@{}
+                foreach ($variant in 0, 1) {
+                    $request = New-Object byte[] 20
+                    [BitConverter]::GetBytes([uint32]0).CopyTo($request, 0)
+                    [BitConverter]::GetBytes([uint32]0x4D53445F).CopyTo($request, 4)
+                    $request[8] = [byte]$cmd
+                    [BitConverter]::GetBytes([uint16]0x0104).CopyTo($request, 12)
+                    $at = if ($variant -eq 0) { 14 } else { 16 }
+                    [BitConverter]::GetBytes([uint32]0x01000002).CopyTo($request, $at)
+                    $output = New-Object byte[] 0x420
+                    $returned = [uint32]0
+                    $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, 20,
+                        $output, 0x420, [ref]$returned, [IntPtr]::Zero)
+                    if ($ok) {
+                        $take = [math]::Min([int]$returned, 96)
+                        $hex = ($output[0..($take - 1)] | ForEach-Object { $_.ToString("x2") }) -join " "
+                        $magic = if ($returned -ge 4) { [BitConverter]::ToUInt32($output, 0) } else { 0 }
+                        $entry["variant$variant"] = [ordered]@{
+                            returned = $returned
+                            magic    = ("0x{0:x8}" -f $magic)
+                            confirmed = ($magic -eq 0x426F6541)
+                            hex      = $hex
+                        }
+                        if ($magic -eq 0x426F6541) { break }
+                    } else {
+                        $entry["variant$variant"] = [ordered]@{
+                            error = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                        }
+                    }
+                }
+                $bridge.calls["0x{0:x2}" -f $cmd] = $entry
+            }
+            [CcNative.Bridge]::CloseHandle($handle) | Out-Null
+        }
+    }
+} catch {
+    $bridge.error = $_.Exception.Message
+}
+
 # ---------- write it next to the script and on the Desktop ----------
-$json = $result | ConvertTo-Json -Depth 8
+$json = $result | ConvertTo-Json -Depth 9
 $desktop = [Environment]::GetFolderPath("Desktop")
 $paths = @()
 foreach ($dir in @($desktop, (Get-Location).Path)) {
@@ -143,6 +236,17 @@ Write-Host "Windows:  $($result.os.product) $($result.os.display) (build $($resu
 Write-Host "ACPI:     $($result.acpi.Count) devices, $($result.wmi.Count) root\wmi classes"
 Write-Host "Thermal:  $($result.thermal.Count) zones"
 Write-Host "Drivers:  $($result.drivers.Count) Clevo/TUXEDO/ACPI entries"
+if ($bridge.opened) {
+    $confirmed = 0
+    foreach ($call in $bridge.calls.Values) {
+        foreach ($variant in $call.Values) {
+            if ($variant.confirmed) { $confirmed++; break }
+        }
+    }
+    Write-Host "Bridge:   opened, $confirmed commands confirmed"
+} else {
+    Write-Host "Bridge:   not opened ($($bridge.error))"
+}
 Write-Host ""
 foreach ($p in $paths) { Write-Host "Saved: $p" }
 if ($paths.Count -eq 0) { Write-Host "Nothing could be written; copy the JSON printed above." }

@@ -1,56 +1,87 @@
-# HasseTX9 ControlCenter для Windows
+# HasseTX9 ControlCenter для Windows 10/11
 
-Версия для Linux живёт в корне репозитория. Это — начало версии для Windows 10/11.
+Версия для Linux живёт в корне репозитория. Это — версия для Windows: то же окно
+(клавиатура, цвет, яркость, эффекты, кривая, вентиляторы), тот же файл настроек,
+русский и английский.
 
-## Почему сначала проба, а не готовое приложение
+## Как здесь устроено железо
 
-На Linux подсветка управляется через `/sys/class/leds/*kbd_backlight*`, а вентиляторы —
-через `/dev/tuxedo_io`; оба устройства создают модули `tuxedo-drivers`, которые едут внутри
-пакета. В Windows таких файлов нет: Clevo общается с прошивкой через ACPI-WMI
-(GUID `ABBC0F6D-8EA1-11D1-00A0-C90629100000`, команды `0xF0..0xF4` в `driver/clevo_wmi.c`),
-и доступность этого интерфейса зависит от прошивки и от того, установлен ли вендорский
-драйвер. Поэтому нельзя заранее сказать, каким именно способом эта конкретная машина отдаёт
-подсветку и вентиляторы.
+На Linux подсветка — это `/sys/class/leds/*kbd_backlight*`, вентиляторы — `/dev/tuxedo_io`;
+и то и другое создают модули `tuxedo-drivers`, которые едут внутри пакета. В Windows таких
+файлов нет.
 
-`probe.ps1` один раз спрашивает Windows, какие ACPI-устройства и WMI-классы есть. Он ничего
-не меняет: только читает.
+Прошивка ноутбука отдаёт свои функции через ACPI `_DSM` (UUID
+`93f224e4-fbdc-4bbf-add6-db71bdc0afad` на устройстве `ACPI\CLV0001`). Прямо из
+пользовательского процесса вызвать `_DSM` нельзя, поэтому нужен подписанный драйвер.
+На этой машине Windows уже установила драйвер Insyde **AcpiBridge** (`oem1.inf`,
+`ACPI\CLV0001`) — он открывает интерфейс устройства
+`{86994c74-ad43-4812-b7e7-0c420b5c5fd7}` и приватный IOCTL `0x322400`, внутри которого
+делает тот же самый `_DSM`-вызов, что и `clevo_acpi` в Linux.
 
-## Как запустить
+`cc/hw.py` работает через этот драйвер, без вендорского Control Center и без DLL.
 
-1. Загрузитесь в Windows.
-2. Скачайте `probe.ps1` (или возьмите из этого репозитория).
-3. Откройте PowerShell в папке со скриптом и выполните:
+## Что уже есть
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\probe.ps1
-   ```
+- Окно на PySide6: две страницы, колесо цвета, восемь быстрых оттенков, яркость,
+  эффекты, живой предпросмотр клавиатуры, кривая вентиляторов, карточки CPU/GPU.
+- Акцент окна берётся из выбранного цвета подсветки.
+- Русский и английский, переключение в меню **⋮ → Язык** без перезапуска.
+- Настройки — `%APPDATA%\HasseTX9CC\state.json`, формат тот же, что на Linux.
+- `--probe` печатает JSON с ответами моста и сохраняет его на рабочий стол.
+- Сборка `.exe` — GitHub Actions (`.github/workflows/windows.yml`), артефакт
+  `HasseTX9ControlCenter.exe`.
 
-   Если появится «access denied» при чтении `root\wmi` — запустите PowerShell от имени
-   администратора и повторите.
+## Что нужно проверить на реальной Windows
 
-4. На рабочем столе появится `hassetx9-probe.json`. Пришлите его — по нему будет видно:
-   - какие ACPI-устройства Clevo/TUXEDO есть и какие у них hardware ID;
-   - какие классы и методы лежат в `root\wmi` (в том числе методы WMI-маппера `PNP0C14`);
-   - какие температуры и драйверы видит сама Windows.
+Протокол моста известен из статического разбора `InsydeDCHU.dll` и
+`AcpiBridge.sys` (IOCTL, магия ответа `0x426f6541`, структура запроса), но на живой
+машине ещё не запускался. Первый запуск:
 
-После этого появится `windows/hw.py` с реальными командами этой машины (подсветка, яркость,
-эффекты, вентиляторы), а окно будет тем же, что в Linux-версии: колесо цвета, яркость,
-эффекты, кривая и вентиляторы. Если прошивка не отдаёт WMI без вендорского драйвера, в
-приложении останется диагностический режим, который честно скажет, чего не хватает.
+```powershell
+.\HasseTX9ControlCenter.exe --probe
+```
+
+или старый добрый `probe.ps1` (он теперь тоже пробует мост, только геттеры):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\probe.ps1
+```
+
+На рабочем столе появится `hassetx9-probe.json` / `hassetx9-bridge.json`. По нему
+видно, какой из двух вариантов запроса подтвердился и как разложен ответ. После этого
+`hw.py` доводится до конца — и приложение начинает реально управлять подсветкой
+и вентиляторами.
+
+Пока протокол не подтверждён, окно работает, настройки сохраняются, а на железо
+ничего не пишется.
+
+## Запуск из исходников
+
+```powershell
+pip install PySide6-Essentials
+$env:PYTHONPATH = "windows"
+python -m cc
+```
 
 ## Статус
 
-- [x] Разбор протокола Clevo в `driver/clevo_wmi.c` и `driver/clevo_interfaces.h`.
-- [x] Проба железа (`probe.ps1`).
-- [ ] `hw.py` по результатам пробы.
-- [ ] Окно Windows (PySide6) и сборка `.exe` в GitHub Actions.
-- [ ] Проверка на реальной машине.
+- [x] Разбор протокола Clevo (`driver/clevo_wmi.c`, `driver/clevo_acpi.c`).
+- [x] Драйвер AcpiBridge найден в Windows на этой машине, IOCTL разобран.
+- [x] Окно, язык, настройки, предпросмотр.
+- [x] Сборка `.exe` в GitHub Actions.
+- [ ] Первый запуск на живой Windows, подтверждение протокола (`--probe`).
+- [ ] Запись подсветки и вентиляторов, проверка на железе.
 
 ## English
 
-This is the start of the Windows 10/11 port. Hardware access is different from Linux: no sysfs
-and no `/dev/tuxedo_io`, but Clevo's ACPI-WMI interface (GUID
-`ABBC0F6D-8EA1-11D1-00A0-C90629100000`). Whether it is usable depends on the firmware and the
-vendor driver, so the first step is the read-only `probe.ps1`: run it once in Windows, send back
-`hassetx9-probe.json`, and the hardware layer will be written against what the machine actually
-exposes. The window will be the same as the Linux one.
+This is the Windows 10/11 build of the same app: the same window (keyboard colour,
+brightness, effects, fan curve, per-fan speeds), the same state file, Russian and
+English. Linux reaches the hardware through sysfs and `/dev/tuxedo_io`; Windows uses
+Clevo's ACPI `_DSM` (UUID `93f224e4-…`) through the signed Insyde **AcpiBridge**
+driver that Windows already installs for `ACPI\CLV0001`: device interface
+`{86994c74-…}`, IOCTL `0x322400`.
+
+The bridge protocol was established by static analysis; it still has to be confirmed
+on the real machine with `HasseTX9ControlCenter.exe --probe`. Until then the window
+runs, the settings are saved, and nothing is written to the hardware. The `.exe` is
+built by GitHub Actions and uploaded as an artifact.

@@ -138,6 +138,15 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
   `hassetx9-controlcenter --daemon`, для старой оболочки — её собственные `rice-rgb` / `rice-fans`.
 - Flatpak не поддерживается: песочница не даёт доступ к `/dev/tuxedo_io` и `/sys`.
 
+## Windows
+
+Версия для Windows 10/11 живёт в [`windows/`](windows/README.md): то же окно на PySide6
+(цвет, яркость, эффекты, кривая, вентиляторы), тот же `state.json`, русский и английский.
+Железо там другое: не sysfs, а ACPI `_DSM` через подписанный драйвер Insyde **AcpiBridge**,
+который Windows ставит на `ACPI\CLV0001`. Протокол разобран статически; первый запуск на
+живой машине — `HasseTX9ControlCenter.exe --probe`, сборка `.exe` уже настроена в GitHub
+Actions.
+
 ## English
 
 ![Keyboard](screenshots/en-keyboard.png)

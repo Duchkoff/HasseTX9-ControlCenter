@@ -175,8 +175,9 @@ try {
             $bridge.error = "open failed: " + [Runtime.InteropServices.Marshal]::GetLastWin32Error()
         } else {
             $bridge.opened = $true
-            # 0x0D specs, 0x52 bios features, 0x63 fan info, 0x3D white LED brightness
-            foreach ($cmd in 0x0D, 0x52, 0x63, 0x3D) {
+            # 0x0C fan telemetry, 0x0D specs, 0x52 bios features,
+            # 0x63 fan info, 0x3D white LED brightness.  All of them only read.
+            foreach ($cmd in 0x0C, 0x0D, 0x52, 0x63, 0x3D) {
                 $entry = [ordered]@{}
                 foreach ($variant in 0, 1) {
                     $request = New-Object byte[] 20
@@ -186,19 +187,30 @@ try {
                     [BitConverter]::GetBytes([uint16]0x0104).CopyTo($request, 12)
                     $at = if ($variant -eq 0) { 14 } else { 16 }
                     [BitConverter]::GetBytes([uint32]0x01000002).CopyTo($request, $at)
-                    $output = New-Object byte[] 0x420
-                    $returned = [uint32]0
-                    $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, 20,
-                        $output, 0x420, [ref]$returned, [IntPtr]::Zero)
+                    # The first attempt used 0x420 bytes, which is the size the
+                    # driver asks for as a minimum - the real answer is longer,
+                    # so Windows reported 122 (ERROR_INSUFFICIENT_BUFFER).
+                    $ok = $false
+                    foreach ($size in 0x4000, 0x8000, 0x10000) {
+                        $output = New-Object byte[] $size
+                        $returned = [uint32]0
+                        $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, 20,
+                            $output, $size, [ref]$returned, [IntPtr]::Zero)
+                        if ($ok) { break }
+                        if ([Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 122) { break }
+                    }
                     if ($ok) {
-                        $take = [math]::Min([int]$returned, 96)
+                        $take = [math]::Min([int]$returned, 0x140)
+                        if ($take -lt 1) { $take = 1 }
                         $hex = ($output[0..($take - 1)] | ForEach-Object { $_.ToString("x2") }) -join " "
                         $magic = if ($returned -ge 4) { [BitConverter]::ToUInt32($output, 0) } else { 0 }
+                        $length = if ($returned -ge 8) { [BitConverter]::ToUInt32($output, 4) } else { 0 }
                         $entry["variant$variant"] = [ordered]@{
-                            returned = $returned
-                            magic    = ("0x{0:x8}" -f $magic)
+                            returned  = $returned
+                            length    = $length
+                            magic     = ("0x{0:x8}" -f $magic)
                             confirmed = ($magic -eq 0x426F6541)
-                            hex      = $hex
+                            hex       = $hex
                         }
                         if ($magic -eq 0x426F6541) { break }
                     } else {

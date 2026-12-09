@@ -20,6 +20,15 @@
 
 `cc/hw.py` работает через этот драйвер, без вендорского Control Center и без DLL.
 
+## Если включена панель производителя
+
+Панель Clevo/TUXEDO в Game Bar (и обычный Control Center) пишет в тот же ACPI-мост.
+Приложение больше не трогает железо само: при запуске ничего не отправляется, фоновая
+анимация подсветки не гонит команды каждые 300 мс. Команда уходит только тогда, когда
+вы сами меняете цвет, яркость, эффект или скорость вентилятора. Две программы не могут
+управлять одним и тем же железом без конфликта — включённой должна быть только одна
+панель, иначе они будут перебивать друг друга.
+
 ## Скачать
 
 Готовый `HasseTX9ControlCenter.exe` (Windows 10/11, x64) — в релизе
@@ -39,9 +48,12 @@
 
 ## Что уже есть
 
-- Окно на PySide6: две страницы, колесо цвета, восемь быстрых оттенков, яркость,
-  эффекты, живой предпросмотр клавиатуры, кривая вентиляторов, карточки CPU/GPU.
+- Окно на PySide6 в том же виде, что на Linux: крупный заголовок страницы,
+  карточка-герой с клавиатурой, быстрые оттенки, колесо цвета и список эффектов
+  рядом, кривая вентиляторов и карточки CPU/GPU с температурой и оборотами.
 - Акцент окна берётся из выбранного цвета подсветки.
+- Изменения уходят в железо только по действию пользователя; при запуске и в фоне
+  приложение молчит, чтобы не спорить с панелью производителя.
 - Русский и английский, переключение в меню **⋮ → Язык** без перезапуска.
 - Настройки — `%APPDATA%\HasseTX9CC\state.json`, формат тот же, что на Linux.
 - `--probe` печатает JSON с ответами моста и сохраняет его на рабочий стол.
@@ -103,3 +115,9 @@ The bridge protocol was established by static analysis; it still has to be confi
 on the real machine with `HasseTX9ControlCenter.exe --probe`. Until then the window
 runs, the settings are saved, and nothing is written to the hardware. The `.exe` is
 built by GitHub Actions and uploaded as an artifact.
+
+The app no longer writes to the hardware on its own: nothing is sent at launch and no
+background animation keeps pushing colours. A command leaves only when you move a
+slider or pick a colour, effect or fan speed. The vendor panel (Game Bar / Control
+Center) writes to the same ACPI bridge, so only one of the two can be in charge at a
+time — otherwise they keep overriding each other.

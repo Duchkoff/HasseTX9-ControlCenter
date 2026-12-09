@@ -142,14 +142,20 @@ class AcpiBridge:
             _kernel32.CloseHandle(self.handle)
             self.handle = None
 
-    def _ioctl(self, payload, size=0x420):
+    def _ioctl(self, payload, size=0x4000):
         out = ctypes.create_string_buffer(size)
         returned = ctypes.c_uint32(0)
         ok = _kernel32.DeviceIoControl(
             self.handle, IOCTL_DSM, payload, len(payload),
             out, size, ctypes.byref(returned), None)
         if not ok:
-            raise HardwareError("DeviceIoControl failed: %d" % ctypes.get_last_error())
+            # the answer includes the 0x14-byte header on top of the ACPI
+            # package, so the old 0x420 buffer was 20 bytes short.
+            error = ctypes.get_last_error()
+            bigger = min(max(returned.value, size * 2, 0x1000), 0x10000)
+            if error == 122 and bigger > size:
+                return self._ioctl(payload, bigger)
+            raise HardwareError("DeviceIoControl failed: %d" % error)
         return out.raw[:returned.value]
 
     def call(self, cmd, arg=0):

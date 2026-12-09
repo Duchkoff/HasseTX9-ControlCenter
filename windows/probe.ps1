@@ -179,8 +179,16 @@ try {
             # 0x63 fan info, 0x3D white LED brightness.  All of them only read.
             foreach ($cmd in 0x0C, 0x0D, 0x52, 0x63, 0x3D) {
                 $entry = [ordered]@{}
-                foreach ($variant in 0, 1) {
-                    $request = New-Object byte[] 20
+                # variant 0 puts the package word at 0x0E, variant 1 at 0x10.
+                # If both are rejected with 122 the driver may want the request
+                # buffer itself padded - try that too before giving up.
+                foreach ($attempt in @(
+                        @{ name = "variant0"; variant = 0; size = 20 },
+                        @{ name = "variant1"; variant = 1; size = 20 },
+                        @{ name = "variant0-in512"; variant = 0; size = 512 })) {
+                    $variant = $attempt.variant
+                    $inSize = $attempt.size
+                    $request = New-Object byte[] $inSize
                     [BitConverter]::GetBytes([uint32]0).CopyTo($request, 0)
                     [BitConverter]::GetBytes([uint32]0x4D53445F).CopyTo($request, 4)
                     $request[8] = [byte]$cmd
@@ -194,7 +202,7 @@ try {
                     foreach ($size in 0x4000, 0x8000, 0x10000) {
                         $output = New-Object byte[] $size
                         $returned = [uint32]0
-                        $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, 20,
+                        $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, $inSize,
                             $output, $size, [ref]$returned, [IntPtr]::Zero)
                         if ($ok) { break }
                         if ([Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 122) { break }
@@ -205,7 +213,7 @@ try {
                         $hex = ($output[0..($take - 1)] | ForEach-Object { $_.ToString("x2") }) -join " "
                         $magic = if ($returned -ge 4) { [BitConverter]::ToUInt32($output, 0) } else { 0 }
                         $length = if ($returned -ge 8) { [BitConverter]::ToUInt32($output, 4) } else { 0 }
-                        $entry["variant$variant"] = [ordered]@{
+                        $entry[$attempt.name] = [ordered]@{
                             returned  = $returned
                             length    = $length
                             magic     = ("0x{0:x8}" -f $magic)
@@ -214,7 +222,7 @@ try {
                         }
                         if ($magic -eq 0x426F6541) { break }
                     } else {
-                        $entry["variant$variant"] = [ordered]@{
+                        $entry[$attempt.name] = [ordered]@{
                             error = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
                         }
                     }

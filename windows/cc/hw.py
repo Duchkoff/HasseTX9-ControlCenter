@@ -142,19 +142,24 @@ class AcpiBridge:
             _kernel32.CloseHandle(self.handle)
             self.handle = None
 
-    def _ioctl(self, payload, size=0x4000):
+    def _ioctl(self, payload, size=0x4000, padded=False):
         out = ctypes.create_string_buffer(size)
         returned = ctypes.c_uint32(0)
         ok = _kernel32.DeviceIoControl(
             self.handle, IOCTL_DSM, payload, len(payload),
             out, size, ctypes.byref(returned), None)
         if not ok:
-            # the answer includes the 0x14-byte header on top of the ACPI
-            # package, so the old 0x420 buffer was 20 bytes short.
+            # the answer includes the driver's header, so the old 0x420 buffer
+            # was too short; grow it and retry
             error = ctypes.get_last_error()
-            bigger = min(max(returned.value, size * 2, 0x1000), 0x10000)
-            if error == 122 and bigger > size:
-                return self._ioctl(payload, bigger)
+            if error == 122 and size < 0x10000:
+                bigger = min(max(returned.value, size * 2), 0x10000)
+                if bigger > size:
+                    return self._ioctl(payload, bigger, padded)
+            # some firmware wants the request buffer itself to be padded; a
+            # zero tail costs nothing and is ignored by the driver
+            if error == 122 and not padded and len(payload) < 0x200:
+                return self._ioctl(payload.ljust(0x200, b"\x00"), 0x4000, True)
             raise HardwareError("DeviceIoControl failed: %d" % error)
         return out.raw[:returned.value]
 

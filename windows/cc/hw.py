@@ -205,7 +205,10 @@ class AcpiBridge:
         }
         if not self.open:
             return report
-        for cmd in (commands or [CMD_GET_SPECS, 0x63, 0x52, 0x3D, 0x67]):
+        # every package here only answers questions: 0x67 is a setter and
+        # must never be poked just to see whether the bridge is alive.
+        for cmd in (commands or [CMD_GET_SPECS, 0x63, 0x52, 0x3D,
+                                 PACKAGE_FAN_TELEMETRY]):
             entry = {"arg": 0}
             try:
                 raw = self.call(cmd, 0)

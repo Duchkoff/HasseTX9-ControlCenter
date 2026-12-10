@@ -20,6 +20,23 @@
 
 `cc/hw.py` работает через этот драйвер, без вендорского Control Center и без DLL.
 
+Запрос к мосту — 1056 байт (`0x420`, меньше драйвер не принимает):
+
+```text
+0x00  16 байт UUID _DSM (93f224e4-…), в порядке памяти Windows
+0x10  revision (Clevo его не использует, 0)
+0x14  "_DSM"
+0x18  команда
+0x1C  длина пакета ниже (260)
+0x1E  один аргумент: заголовок 0x01000002 (буфер, 256 байт) и данные
+0x22  256 байт буфера — сюда ложатся аргументы команды
+```
+
+Ответ — `ACPI_EVAL_OUTPUT_BUFFER`: магия `0x426F6541` («AeoB»), длина, число
+аргументов, затем 256-байтовый буфер с данными прошивки. Телеметрия вентиляторов
+(команда `0x0C`): обороты `data[2..3]` и `data[4..5]` (старший байт первый),
+скважность `data[16]` и `data[19]`, температуры `data[18]` и `data[21]`.
+
 ## Если включена панель производителя
 
 Панель Clevo/TUXEDO в Game Bar (и обычный Control Center) пишет в тот же ACPI-мост.
@@ -99,7 +116,8 @@ python -m cc
 - [x] Драйвер AcpiBridge найден в Windows на этой машине, IOCTL разобран.
 - [x] Окно, язык, настройки, предпросмотр.
 - [x] Сборка `.exe` в GitHub Actions.
-- [ ] Первый запуск на живой Windows, подтверждение протокола (`--probe`).
+- [x] Формат запроса снят с самого `AcpiBridge.sys` и сверен с разбором `InsydeDCHU.dll`.
+- [ ] Ответ драйвера на живой Windows (первый заход вернул 122 — буфер был мал).
 - [ ] Запись подсветки и вентиляторов, проверка на железе.
 
 ## English
@@ -111,10 +129,13 @@ Clevo's ACPI `_DSM` (UUID `93f224e4-…`) through the signed Insyde **AcpiBridge
 driver that Windows already installs for `ACPI\CLV0001`: device interface
 `{86994c74-…}`, IOCTL `0x322400`.
 
-The bridge protocol was established by static analysis; it still has to be confirmed
-on the real machine with `HasseTX9ControlCenter.exe --probe`. Until then the window
-runs, the settings are saved, and nothing is written to the hardware. The `.exe` is
-built by GitHub Actions and uploaded as an artifact.
+The bridge protocol was taken from `AcpiBridge.sys` itself (its `_DSM` handler)
+and matches the notes on `InsydeDCHU.dll`: a 1056-byte request with the `_DSM`
+UUID, revision, `"_DSM"`, the command and one package holding a 256-byte buffer.
+A successful answer starts with `0x426F6541`; fan telemetry (command `0x0C`) is in
+that buffer. The first run on the real machine returned 122 because the old
+20-byte request was too short; the window will now show whether the fixed request
+gets an answer.
 
 The app no longer writes to the hardware on its own: nothing is sent at launch and no
 background animation keeps pushing colours. A command leaves only when you move a

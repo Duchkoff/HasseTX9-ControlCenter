@@ -127,8 +127,9 @@ foreach ($d in $drv) {
 # ---------- the Insyde AcpiBridge, read-only ----------
 # The laptop's firmware talks to Clevo's ACPI _DSM (UUID 93f224e4-...).
 # The signed AcpiBridge driver exposes it through a device interface and one
-# private IOCTL.  This part opens that device and asks four getter commands;
-# no setter is called and nothing is written to the hardware.
+# private IOCTL.  The request is the driver's own layout: the _DSM UUID,
+# revision, "_DSM", the command, and one package holding a 256-byte buffer.
+# This part only asks getters; no setter is called.
 $bridge = [ordered]@{
     guid       = "86994c74-ad43-4812-b7e7-0c420b5c5fd7"
     interfaces = @()
@@ -152,6 +153,10 @@ try {
         public static extern bool CloseHandle(IntPtr handle);
 "@
 
+    # 0xC0000000 does not fit Int32, so keep it as a UInt32 from the start.
+    $accessRW = [uint32]3221225472    # GENERIC_READ | GENERIC_WRITE
+    $accessRO = [uint32]2147483648    # GENERIC_READ
+
     $guid = [Guid]"86994c74-ad43-4812-b7e7-0c420b5c5fd7"
     $size = [uint32]0
     $cr = [CcNative.Bridge]::CM_Get_Device_Interface_List_SizeW([ref]$size, [ref]$guid, $null, 0)
@@ -164,68 +169,53 @@ try {
     }
 
     if ($bridge.interfaces.Count -gt 0) {
-        $handle = [CcNative.Bridge]::CreateFileW($bridge.interfaces[0], 0xC0000000, 3,
+        $handle = [CcNative.Bridge]::CreateFileW($bridge.interfaces[0], $accessRW, 3,
             [IntPtr]::Zero, 3, 0x80, [IntPtr]::Zero)
         if ($handle -eq [IntPtr]::Zero -or $handle.ToInt64() -eq -1) {
-            # read-only is enough for the getters
-            $handle = [CcNative.Bridge]::CreateFileW($bridge.interfaces[0], 0x80000000, 3,
+            $handle = [CcNative.Bridge]::CreateFileW($bridge.interfaces[0], $accessRO, 3,
                 [IntPtr]::Zero, 3, 0x80, [IntPtr]::Zero)
         }
         if ($handle -eq [IntPtr]::Zero -or $handle.ToInt64() -eq -1) {
             $bridge.error = "open failed: " + [Runtime.InteropServices.Marshal]::GetLastWin32Error()
         } else {
             $bridge.opened = $true
-            # 0x0C fan telemetry, 0x0D specs, 0x52 bios features,
-            # 0x63 fan info, 0x3D white LED brightness.  All of them only read.
-            foreach ($cmd in 0x0C, 0x0D, 0x52, 0x63, 0x3D) {
+            $dsmBytes = [Guid]"93f224e4-fbdc-4bbf-add6-db71bdc0afad"
+            # 0x0C fan telemetry, 0x0D fan table, 0x3D LED brightness.
+            # Every one of them only reads.
+            foreach ($cmd in 0x0C, 0x0D, 0x3D) {
+                # 0x420 bytes, the size the driver insists on.  A 256-byte
+                # buffer goes last; setters would put their arguments there.
+                $request = New-Object byte[] 0x420
+                $dsmBytes.ToByteArray().CopyTo($request, 0)          # _DSM UUID
+                [BitConverter]::GetBytes([uint32]0).CopyTo($request, 0x10)      # revision
+                [BitConverter]::GetBytes([uint32]0x4D53445F).CopyTo($request, 0x14) # "_DSM"
+                [BitConverter]::GetBytes([uint32]$cmd).CopyTo($request, 0x18)   # command
+                [BitConverter]::GetBytes([uint16]0x0104).CopyTo($request, 0x1C) # package size
+                [BitConverter]::GetBytes([uint32]0x01000002).CopyTo($request, 0x1E) # buffer, 256
+                $ok = $false
+                $lastError = 0
+                foreach ($sizeOut in 0x4000, 0x8000, 0x10000) {
+                    $output = New-Object byte[] $sizeOut
+                    $returned = [uint32]0
+                    $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, 0x420,
+                        $output, $sizeOut, [ref]$returned, [IntPtr]::Zero)
+                    if ($ok) { break }
+                    $lastError = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                    if ($lastError -ne 122) { break }
+                }
                 $entry = [ordered]@{}
-                # variant 0 puts the package word at 0x0E, variant 1 at 0x10.
-                # If both are rejected with 122 the driver may want the request
-                # buffer itself padded - try that too before giving up.
-                foreach ($attempt in @(
-                        @{ name = "variant0"; variant = 0; size = 20 },
-                        @{ name = "variant1"; variant = 1; size = 20 },
-                        @{ name = "variant0-in512"; variant = 0; size = 512 })) {
-                    $variant = $attempt.variant
-                    $inSize = $attempt.size
-                    $request = New-Object byte[] $inSize
-                    [BitConverter]::GetBytes([uint32]0).CopyTo($request, 0)
-                    [BitConverter]::GetBytes([uint32]0x4D53445F).CopyTo($request, 4)
-                    $request[8] = [byte]$cmd
-                    [BitConverter]::GetBytes([uint16]0x0104).CopyTo($request, 12)
-                    $at = if ($variant -eq 0) { 14 } else { 16 }
-                    [BitConverter]::GetBytes([uint32]0x01000002).CopyTo($request, $at)
-                    # The first attempt used 0x420 bytes, which is the size the
-                    # driver asks for as a minimum - the real answer is longer,
-                    # so Windows reported 122 (ERROR_INSUFFICIENT_BUFFER).
-                    $ok = $false
-                    foreach ($size in 0x4000, 0x8000, 0x10000) {
-                        $output = New-Object byte[] $size
-                        $returned = [uint32]0
-                        $ok = [CcNative.Bridge]::DeviceIoControl($handle, 0x322400, $request, $inSize,
-                            $output, $size, [ref]$returned, [IntPtr]::Zero)
-                        if ($ok) { break }
-                        if ([Runtime.InteropServices.Marshal]::GetLastWin32Error() -ne 122) { break }
+                if ($ok) {
+                    $take = [math]::Min([int]$returned, 0x140)
+                    if ($take -lt 1) { $take = 1 }
+                    $entry = [ordered]@{
+                        returned  = $returned
+                        length    = [BitConverter]::ToUInt32($output, 4)
+                        magic     = ("0x{0:x8}" -f [BitConverter]::ToUInt32($output, 0))
+                        confirmed = ([BitConverter]::ToUInt32($output, 0) -eq 0x426F6541)
+                        hex       = (($output[0..($take - 1)] | ForEach-Object { $_.ToString("x2") }) -join " ")
                     }
-                    if ($ok) {
-                        $take = [math]::Min([int]$returned, 0x140)
-                        if ($take -lt 1) { $take = 1 }
-                        $hex = ($output[0..($take - 1)] | ForEach-Object { $_.ToString("x2") }) -join " "
-                        $magic = if ($returned -ge 4) { [BitConverter]::ToUInt32($output, 0) } else { 0 }
-                        $length = if ($returned -ge 8) { [BitConverter]::ToUInt32($output, 4) } else { 0 }
-                        $entry[$attempt.name] = [ordered]@{
-                            returned  = $returned
-                            length    = $length
-                            magic     = ("0x{0:x8}" -f $magic)
-                            confirmed = ($magic -eq 0x426F6541)
-                            hex       = $hex
-                        }
-                        if ($magic -eq 0x426F6541) { break }
-                    } else {
-                        $entry[$attempt.name] = [ordered]@{
-                            error = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-                        }
-                    }
+                } else {
+                    $entry = [ordered]@{ error = $lastError }
                 }
                 $bridge.calls["0x{0:x2}" -f $cmd] = $entry
             }
@@ -259,9 +249,7 @@ Write-Host "Drivers:  $($result.drivers.Count) Clevo/TUXEDO/ACPI entries"
 if ($bridge.opened) {
     $confirmed = 0
     foreach ($call in $bridge.calls.Values) {
-        foreach ($variant in $call.Values) {
-            if ($variant.confirmed) { $confirmed++; break }
-        }
+        if ($call.confirmed) { $confirmed++ }
     }
     Write-Host "Bridge:   opened, $confirmed commands confirmed"
 } else {

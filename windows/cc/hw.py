@@ -4,13 +4,14 @@ Windows has neither sysfs nor /dev/tuxedo_io.  The laptop talks to its firmware
 through Clevo's ACPI _DSM (UUID 93f224e4-fbdc-4bbf-add6-db71bdc0afad on
 ACPI\\CLV0001), and the only user-mode way in is the signed Insyde "AcpiBridge"
 driver, which the machine already has as an oem*.inf.  It exposes a device
-interface and the private IOCTL 0x322400; inside, the driver turns a small
+interface and the private IOCTL 0x322400; inside, the driver turns a 0x420-byte
 request into the same _DSM call the Linux clevo_acpi module makes.
 
-The request layout below comes from static analysis of InsydeDCHU.dll and
-AcpiBridge.sys (see windows/README.md).  It is verified by --probe on the real
-machine: the driver answers every call with a buffer that starts with the magic
-0x426F6541, and the probe prints the exact bytes.
+The request layout comes from the driver itself (AcpiBridge.sys, handler
+0x140006000) and matches the notes on InsydeDCHU.dll: the _DSM UUID, revision,
+"_DSM", the command, and one package holding a 256-byte buffer.  A successful
+answer is an ACPI_EVAL_OUTPUT_BUFFER: magic 0x426F6541, length, count, then the
+256-byte buffer with the firmware data.
 """
 from __future__ import annotations
 
@@ -21,9 +22,13 @@ import struct
 import uuid
 
 GUID = "{86994c74-ad43-4812-b7e7-0c420b5c5fd7}"
+DSM_UUID_STRING = "93f224e4-fbdc-4bbf-add6-db71bdc0afad"
 IOCTL_DSM = 0x322400
 IOCTL_SETTINGS = 0x32240C
 ANSWER_MAGIC = 0x426F6541
+DSM_UUID = uuid.UUID(DSM_UUID_STRING)
+REQUEST_SIZE = 0x420          # the driver refuses a smaller input buffer
+ARG_BUFFER_HEADER = 0x01000002  # ACPI argument: 256-byte buffer
 
 # the Clevo commands, from driver/clevo_interfaces.h
 CMD_GET_SPECS = 0x0D
@@ -94,21 +99,27 @@ def find_interfaces():
     return [p for p in buf[:].split("\0") if p]
 
 
-def _payload(cmd, arg, variant):
-    """The 20-byte request the bridge wants.
+def _payload(cmd, arg=0):
+    """The request AcpiBridge expects (290 meaningful bytes, 0x420 in total).
 
-    dword 0  the argument of the _DSM package (0 for the getters)
-    dword 1  the "_DSM" marker
-    dword 2  the Clevo command / function index
-    then     the package description (0x0104, 0x01000002)
+    0x00  the ACPI _DSM UUID, GUID memory layout
+    0x10  revision, unused by Clevo
+    0x14  "_DSM"
+    0x18  the Clevo command
+    0x1C  length of the package that follows (260)
+    0x1E  one argument: header 0x01000002 (buffer, 256 bytes) and the data
+
+    The firmware always takes a package with a single 256-byte buffer; the
+    command arguments go at the start of that buffer.
     """
-    head = struct.pack("<III", arg & 0xFFFFFFFF, 0x4D53445F, cmd & 0xFF)
-    tail = struct.pack("<HI", 0x0104, 0x01000002)
-    if variant == 0:
-        return head + tail + b"\x00\x00"                 # the dword sits at 0x0E
-    if variant == 1:
-        return head + tail[:2] + b"\x00\x00" + tail[2:]  # aligned at 0x10
-    return head + tail + b"\x00\x00"
+    buf = bytearray(REQUEST_SIZE)
+    buf[0:16] = DSM_UUID.bytes_le
+    struct.pack_into("<II", buf, 0x10, 0, 0x4D53445F)
+    struct.pack_into("<I", buf, 0x18, cmd & 0xFFFFFFFF)
+    struct.pack_into("<H", buf, 0x1C, 0x0104)
+    struct.pack_into("<I", buf, 0x1E, ARG_BUFFER_HEADER)
+    struct.pack_into("<I", buf, 0x22, arg & 0xFFFFFFFF)
+    return bytes(buf)
 
 
 class AcpiBridge:
@@ -142,24 +153,19 @@ class AcpiBridge:
             _kernel32.CloseHandle(self.handle)
             self.handle = None
 
-    def _ioctl(self, payload, size=0x4000, padded=False):
+    def _ioctl(self, payload, size=0x4000):
         out = ctypes.create_string_buffer(size)
         returned = ctypes.c_uint32(0)
         ok = _kernel32.DeviceIoControl(
             self.handle, IOCTL_DSM, payload, len(payload),
             out, size, ctypes.byref(returned), None)
         if not ok:
-            # the answer includes the driver's header, so the old 0x420 buffer
-            # was too short; grow it and retry
             error = ctypes.get_last_error()
             if error == 122 and size < 0x10000:
+                # the driver reports how many bytes it wants to return
                 bigger = min(max(returned.value, size * 2), 0x10000)
                 if bigger > size:
-                    return self._ioctl(payload, bigger, padded)
-            # some firmware wants the request buffer itself to be padded; a
-            # zero tail costs nothing and is ignored by the driver
-            if error == 122 and not padded and len(payload) < 0x200:
-                return self._ioctl(payload.ljust(0x200, b"\x00"), 0x4000, True)
+                    return self._ioctl(payload, bigger)
             raise HardwareError("DeviceIoControl failed: %d" % error)
         return out.raw[:returned.value]
 
@@ -167,35 +173,36 @@ class AcpiBridge:
         """One _DSM call; returns the raw answer, magic included."""
         if not self.open:
             raise HardwareError(self.error or "bridge is closed")
-        variants = [self.variant] if self.variant is not None else [0, 1]
-        last = None
-        for variant in variants:
-            try:
-                raw = self._ioctl(_payload(cmd, arg, variant))
-            except HardwareError as exc:
-                last = exc
-                continue
-            if len(raw) >= 4 and struct.unpack_from("<I", raw)[0] == ANSWER_MAGIC:
-                self.variant = variant
-                return raw
-            last = HardwareError("unexpected answer: %s" % raw[:16].hex())
-        raise last or HardwareError("no answer")
+        raw = self._ioctl(_payload(cmd, arg))
+        if len(raw) < 4 or struct.unpack_from("<I", raw)[0] != ANSWER_MAGIC:
+            raise HardwareError("unexpected answer: %s" % raw[:16].hex())
+        return raw
 
     # ---- decoding -------------------------------------------------------
     @staticmethod
     def answer_bytes(raw):
-        """The ACPI package that follows the driver's 0x14-byte header."""
-        if len(raw) <= 0x14:
+        """The 256-byte argument that follows the ACPI output header.
+
+        ACPI_EVAL_OUTPUT_BUFFER is signature, length, count, and then one
+        ACPI_METHOD_ARGUMENT (type, length, data).
+        """
+        if len(raw) < 0x14:
             return b""
-        return raw[0x14:]
+        if struct.unpack_from("<I", raw, 0x0C)[0] == ARG_BUFFER_HEADER:
+            start = 0x10
+        elif struct.unpack_from("<I", raw, 0x10)[0] == ARG_BUFFER_HEADER:
+            start = 0x14
+        else:
+            start = 0x10
+        return raw[start:start + 256]
 
     @staticmethod
     def answer_int(raw):
-        for offset in (0x14, 0x18, 0x10):
-            if len(raw) >= offset + 4:
-                value = struct.unpack_from("<I", raw, offset)[0]
-                if 0 < value < 0x7FFFFFFF:
-                    return value
+        data = AcpiBridge.answer_bytes(raw)
+        if len(data) >= 4:
+            value = struct.unpack_from("<I", data)[0]
+            if 0 < value < 0x7FFFFFFF:
+                return value
         return None
 
     def probe(self, commands=None):
@@ -212,8 +219,7 @@ class AcpiBridge:
             return report
         # every package here only answers questions: 0x67 is a setter and
         # must never be poked just to see whether the bridge is alive.
-        for cmd in (commands or [CMD_GET_SPECS, 0x63, 0x52, 0x3D,
-                                 PACKAGE_FAN_TELEMETRY]):
+        for cmd in (commands or [PACKAGE_FAN_TELEMETRY, PACKAGE_FAN_TABLE, 0x3D]):
             entry = {"arg": 0}
             try:
                 raw = self.call(cmd, 0)
@@ -312,8 +318,8 @@ def parse_telemetry(data):
     """Package 12, as decoded from FanSpeedSetting.exe (see README)."""
     if not data or len(data) < 32:
         return None
-    cpu_raw = data[2] | (data[3] << 8)
-    gpu_raw = data[4] | (data[5] << 8)
+    cpu_raw = (data[2] << 8) | data[3]
+    gpu_raw = (data[4] << 8) | data[5]
 
     def rpm(field):
         # the firmware field is a period, not a literal count

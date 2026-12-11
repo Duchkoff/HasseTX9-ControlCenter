@@ -143,9 +143,19 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 Версия для Windows 10/11 живёт в [`windows/`](windows/README.md): то же окно на PySide6
 (цвет, яркость, эффекты, кривая, вентиляторы), тот же `state.json`, русский и английский.
 Железо там другое: не sysfs, а ACPI `_DSM` через подписанный драйвер Insyde **AcpiBridge**,
-который Windows ставит на `ACPI\CLV0001`. Протокол разобран статически; первый запуск на
-живой машине — `HasseTX9ControlCenter.exe --probe`, сборка `.exe` уже настроена в GitHub
-Actions.
+который Windows ставит на `ACPI\CLV0001`.
+
+Подсветка, яркость и вентиляторы проверены на живой машине. «Радугу» и «Дыхание» рисует
+само приложение, пока окно открыто: у клавиатуры одна зона, аппаратных эффектов у прошивки
+нет. Крестик скрывает окно в трей, в меню значка есть «Показать окно», «Запускать с
+системой» и «Выход». При автозапуске приложение стартует в трее и ничего не пишет в железо
+до первого действия.
+
+Готовая сборка `HasseTX9ControlCenter.exe` — в релизе
+[windows-preview](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/tag/windows-preview).
+Сборка `.exe` идёт в GitHub Actions.
+
+![Windows: подсветка клавиатуры](windows/screenshots/ru-keyboard.png)
 
 ## English
 

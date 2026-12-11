@@ -49,33 +49,20 @@ jobs:
           name: HasseTX9ControlCenter-windows
           path: dist/HasseTX9ControlCenter.exe
 
-      - name: Attach to the release
+      - name: Attach to the joint release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/HasseTX9ControlCenter.exe
-
-      - name: Publish the Windows preview
-        if: "!startsWith(github.ref, 'refs/tags/v')"
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: windows-preview
-          name: HasseTX9 ControlCenter for Windows — preview
-          prerelease: true
+          name: HasseTX9 ControlCenter ${{ github.ref_name }}
           body: |
-            Автоматическая сборка `windows/` из ветки `main`.
+            Один релиз для Linux и Windows.
 
-            Скачайте `HasseTX9ControlCenter.exe` и запустите. Windows предупредит, что
-            издатель неизвестен — это нормально для сборки без подписи: «Подробнее» →
-            «Выполнить в любом случае». Для доступа к драйверу ACPI запускайте от имени
-            администратора.
+            **Windows 10/11:** `HasseTX9ControlCenter.exe` — запустить от имени
+            администратора. SmartScreen → «Подробнее» → «Выполнить в любом случае».
 
-            Первый запуск: запустите от имени администратора (мосту AcpiBridge нужны права).
-            Крестик скрывает окно в трей; в меню значка — показать окно, автозапуск с
-            системой и полный выход.
+            **Linux:** `.deb`, `.rpm`, `.apk` и пакет Arch — см. README.
 
-            Automatic build of `windows/` from `main`. Unsigned, so SmartScreen may warn:
-            More info → Run anyway. Start it as administrator for the ACPI driver. The
-            close button hides the window into the tray; the tray menu has Show, Start
-            with Windows, and Quit.
-          files: dist/HasseTX9ControlCenter.exe
+            Automatic build of `windows/` from `main`. One release for Linux and
+            Windows. Run the exe as administrator for the ACPI bridge; SmartScreen →
+            More info → Run anyway.

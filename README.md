@@ -1,35 +1,62 @@
 # HasseTX9 ControlCenter
 
-Подсветка клавиатуры и вентиляторы ноутбуков Clevo / TUXEDO под Linux — отдельное приложение
-на GTK4 / libadwaita. Обычное окно, свой значок в меню приложений, никакой оболочки не нужно:
-работает в Hyprland, niri, GNOME, KDE, Xfce и выглядит нормально в любом разрешении.
+Подсветка клавиатуры и вентиляторы Clevo / TUXEDO — одна программа для Linux и Windows.
+Одно окно, одни настройки, один релиз на обе системы.
+
+- **Linux** — GTK4 / libadwaita: обычное окно, значок в меню приложений, никакой оболочки
+  не нужно. Работает в Hyprland, niri, GNOME, KDE, Xfce и нормально выглядит в любом
+  разрешении. Фоновая служба держит эффект и кривую после закрытия окна.
+- **Windows 10/11** — PySide6 с тем же видом. Железо — ACPI `_DSM` через подписанный
+  драйвер Insyde **AcpiBridge**, который Windows ставит на `ACPI\CLV0001`. Есть трей и
+  автозапуск; «Радугу» и «Дыхание» рисует окно, пока оно открыто.
+
 Интерфейс на русском и английском — язык переключается в меню **⋮ → Язык**, а акцент окна
 подстраивается под выбранный цвет подсветки.
 
-**Keyboard backlight, effects and fan control for Clevo/TUXEDO laptops on Linux.**
+**Keyboard backlight, effects and fan control for Clevo/TUXEDO laptops — Linux and Windows.**
 
-![Клавиатура](screenshots/keyboard.png)
+## Скачать
 
-![Вентиляторы](screenshots/fans.png)
+Все файлы — в одном релизе: [Releases](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/latest).
+
+| Система | Что скачать |
+| --- | --- |
+| Windows 10/11 | `HasseTX9ControlCenter.exe` |
+| Arch, Manjaro, EndeavourOS | `*.pkg.tar.zst` |
+| Debian, Ubuntu, Mint | `*_amd64.deb` |
+| Fedora, openSUSE | `*.x86_64.rpm` |
+| Alpine | `*.apk` |
+| Любая Linux | `git clone` и `sudo ./install.sh` |
+
+## Как выглядит
+
+| Linux | Windows |
+| --- | --- |
+| ![Linux: клавиатура](screenshots/keyboard.png) | ![Windows: клавиатура](windows/screenshots/ru-keyboard.png) |
+| ![Linux: вентиляторы](screenshots/fans.png) | ![Windows: вентиляторы](windows/screenshots/ru-fans.png) |
 
 ## Что умеет
 
 - Колесо цвета, восемь быстрых оттенков, яркость, включение и выключение подсветки.
 - Акцент интерфейса (переключатели, ползунки, выбранные строки) окрашивается в выбранный цвет.
 - Эффекты **Статичный**, **Радуга**, **Дыхание**. У клавиатуры с одной зоной прошивка эффектов
-  не умеет, поэтому радугу и дыхание рисует фоновый процесс приложения.
+  не умеет: на Linux радугу и дыхание рисует фоновая служба, на Windows — само окно,
+  пока оно открыто. Свернули в трей — анимация останавливается.
 - Живой предпросмотр: клавиатура в окне светится выбранным цветом и эффектом.
 - Кривая вентиляторов с редактированием мышью: тянуть точки, двойной клик — добавить,
   правый клик — убрать.
 - Каждый вентилятор отдельно: «По кривой» или «Вручную» со своей скоростью.
-- Всё сохраняется в `~/.config/hassetx9-cc/state.json` и переживает выключение ноутбука:
-  маленький пользовательский сервис `hassetx9-controlcenter.service` держит эффект и кривую.
-- Права на железо выдаются один раз: кнопка «Разрешить доступ» запускает `pkexec`,
+- Всё сохраняется: на Linux — в `~/.config/hassetx9-cc/state.json`, на Windows — в
+  `%APPDATA%\HasseTX9CC\state.json`. Формат общий, настройки можно переносить.
+- Трей и автозапуск на Windows: крестик скрывает окно, в меню значка — показать,
+  «Запускать с системой» и выход. Автозапуск стартует в трее и ничего не пишет в железо
+  до первого действия.
+- Права на железо на Linux выдаются один раз: кнопка «Разрешить доступ» запускает `pkexec`,
   который кладёт правило udev и одноразовый сервис. Пароль больше не спрашивается.
 - Два языка: русский и английский. Выбор запоминается в `state.json` и переживает
   перезапуск; по умолчанию язык берётся из локали системы.
 
-## Установка
+## Linux: установка
 
 Всё, что нужно, лежит внутри: зависимости ставит установщик, а модули ядра для клавиатуры
 и вентиляторов (`tuxedo-drivers`, GPL-2.0) едут в пакете исходниками и собираются через DKMS
@@ -89,7 +116,7 @@ packaging/build.sh deb rpm    # только нужные
 `hassetx9-cc-perms.service` (udev не может менять права в `/sys`, поэтому права
 выставляет сервис при загрузке).
 
-## Командная строка
+## Linux: командная строка
 
 Приложение можно дергать из скриптов и горячих клавиш:
 
@@ -114,7 +141,7 @@ hassetx9-controlcenter --driver-status   # есть ли уже клавиату
 bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 ```
 
-## Как это работает
+## Linux: как это работает
 
 - Клавиатура Clevo — это модули `tuxedo_keyboard` / `clevo_acpi` / `clevo_wmi`
   (подмножество `tuxedo-drivers`, лежит в `driver/`); светодиоды видны как
@@ -126,7 +153,7 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 - При первом запуске настройки подхватываются из старых конфигов, если они есть
   (`~/.config/darkshadow-hw/state.json` или `~/.config/rice/{rgb,fans}.json`).
 
-## Ограничения
+## Linux: ограничения
 
 - Модули собираются из исходников, поэтому нужны заголовки ядра и компилятор (установщик их
   ставит). При Secure Boot ключ DKMS надо один раз подтвердить: `mokutil --import /var/lib/dkms/mok.pub`.
@@ -138,40 +165,47 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
   `hassetx9-controlcenter --daemon`, для старой оболочки — её собственные `rice-rgb` / `rice-fans`.
 - Flatpak не поддерживается: песочница не даёт доступ к `/dev/tuxedo_io` и `/sys`.
 
-## Windows
+## Windows 10/11
 
-Версия для Windows 10/11 живёт в [`windows/`](windows/README.md): то же окно на PySide6
-(цвет, яркость, эффекты, кривая, вентиляторы), тот же `state.json`, русский и английский.
-Железо там другое: не sysfs, а ACPI `_DSM` через подписанный драйвер Insyde **AcpiBridge**,
-который Windows ставит на `ACPI\CLV0001`.
+Сборка на PySide6: то же окно и тот же `state.json`, отличается только слой доступа к
+железу. Вместо sysfs и `/dev/tuxedo_io` — ACPI `_DSM` через подписанный драйвер Insyde
+**AcpiBridge** (`ACPI\CLV0001`).
 
-Подсветка, яркость и вентиляторы проверены на живой машине. «Радугу» и «Дыхание» рисует
-само приложение, пока окно открыто: у клавиатуры одна зона, аппаратных эффектов у прошивки
-нет. Крестик скрывает окно в трей, в меню значка есть «Показать окно», «Запускать с
-системой» и «Выход». При автозапуске приложение стартует в трее и ничего не пишет в железо
-до первого действия.
+1. Скачайте `HasseTX9ControlCenter.exe` из [последнего релиза](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/latest).
+2. Запустите от имени администратора: мосту AcpiBridge нужны права.
+3. SmartScreen → «Подробнее» → «Выполнить в любом случае».
 
-Готовая сборка `HasseTX9ControlCenter.exe` — в релизе
-[windows-preview](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/tag/windows-preview).
-Сборка `.exe` идёт в GitHub Actions.
-
-![Windows: подсветка клавиатуры](windows/screenshots/ru-keyboard.png)
+Крестик скрывает окно в трей; показать окно, включить автозапуск и полностью выйти можно
+из меню значка. При автозапуске приложение стартует в трее и ничего не пишет в железо до
+первого действия. Подсветка, яркость, эффекты и вентиляторы проверены на живой машине;
+подробности и протокол — в [`windows/README.md`](windows/README.md).
 
 ## English
 
-![Keyboard](screenshots/en-keyboard.png)
+One app for Linux and Windows: the same window, the same `state.json`, and one release with
+builds for both systems.
 
-![Fans](screenshots/en-fans.png)
+| Linux | Windows |
+| --- | --- |
+| ![Linux: keyboard](screenshots/en-keyboard.png) | ![Windows: keyboard](windows/screenshots/en-keyboard.png) |
+| ![Linux: fans](screenshots/en-fans.png) | ![Windows: fans](windows/screenshots/en-fans.png) |
 
-A standalone GTK4/libadwaita app for the keyboard backlight and the fans of Clevo/TUXEDO
-laptops. Colour wheel, eight quick colours, brightness, static/rainbow/breathe effects, a
-draggable fan curve and per-fan auto/fixed speed. The accent of the window follows the colour
-you pick. The interface speaks Russian and English — switch it in **⋮ → Language**; the choice
-is saved. State lives in `~/.config/hassetx9-cc/state.json` and is kept applied by a small
-systemd user service. One-time permission setup is a button in the window (it runs `pkexec`
-and installs a udev rule plus a oneshot service).
+On Linux it is a standalone GTK4/libadwaita app for the keyboard backlight and the fans of
+Clevo/TUXEDO laptops. Colour wheel, eight quick colours, brightness, static/rainbow/breathe
+effects, a draggable fan curve and per-fan auto/fixed speed. The accent of the window follows
+the colour you pick. The interface speaks Russian and English — switch it in **⋮ → Language**;
+the choice is saved. State lives in `~/.config/hassetx9-cc/state.json` and is kept applied by
+a small systemd user service. One-time permission setup is a button in the window (it runs
+`pkexec` and installs a udev rule plus a oneshot service).
 
-Install with one command: `sudo ./install.sh` (it installs GTK4/libadwaita, DKMS, the kernel
+The Windows 10/11 build uses PySide6 and looks the same. The hardware goes through Clevo's
+ACPI `_DSM` and the signed Insyde **AcpiBridge** driver instead of sysfs and `/dev/tuxedo_io`.
+Download `HasseTX9ControlCenter.exe` from the [latest release](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/latest)
+and run it as administrator; SmartScreen → More info → Run anyway. The close button hides the
+window into the tray, where Show, Start with Windows, and Quit live. Rainbow and breathe are
+animated by the window while it is open, and stop when it is hidden.
+
+Install Linux with one command: `sudo ./install.sh` (it installs GTK4/libadwaita, DKMS, the kernel
 headers, builds the bundled tuxedo modules, installs the app and the access rule), or with the
 package for your distribution — the modules are inside it and DKMS builds them on install.
 `./install.sh --user` keeps everything in `~/.local`. CLI: `--off`, `--on`, `--toggle`,

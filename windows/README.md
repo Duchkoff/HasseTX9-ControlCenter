@@ -1,8 +1,7 @@
 # HasseTX9 ControlCenter для Windows 10/11
 
-Версия для Linux живёт в корне репозитория. Это — версия для Windows: то же окно
-(клавиатура, цвет, яркость, эффекты, кривая, вентиляторы), тот же файл настроек,
-русский и английский.
+Это Windows-часть одного проекта HasseTX9 ControlCenter: окно, настройки и формат
+`state.json` общие с Linux, отличается только слой доступа к железу.
 
 ## Как здесь устроено железо
 
@@ -55,8 +54,8 @@
 
 ## Скачать
 
-Готовый `HasseTX9ControlCenter.exe` (Windows 10/11, x64) — в релизе
-[windows-preview](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/tag/windows-preview).
+Готовый `HasseTX9ControlCenter.exe` (Windows 10/11, x64) лежит в общем релизе вместе
+с пакетами Linux — [Releases](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/latest).
 Ставить ничего не нужно. Сборка без подписи: SmartScreen → «Подробнее» → «Выполнить
 в любом случае», запуск от имени администратора — для доступа к драйверу ACPI.
 
@@ -85,7 +84,8 @@
 - Настройки — `%APPDATA%\HasseTX9CC\state.json`, формат тот же, что на Linux.
 - `--probe` (скрытый режим) печатает JSON с ответами моста и сохраняет его на рабочий стол.
 - Сборка `.exe` — GitHub Actions (`.github/workflows/windows.yml`), артефакт
-  `HasseTX9ControlCenter.exe`; готовый файл кладётся в релиз **windows-preview**.
+  `HasseTX9ControlCenter.exe`; на теге `v*` он прикладывается к общему релизу вместе
+  с пакетами Linux.
 - Один `.exe` (~41 МБ), ставить ничего не нужно, рядом лежит только иконка в ресурсах.
 
 ## Проверка на живой Windows

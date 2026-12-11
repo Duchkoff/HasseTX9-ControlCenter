@@ -1823,6 +1823,7 @@ def run(argv=None):
     window = Window(hardware)
     owner.newConnection.connect(lambda: _serve(owner, window))
     if "--minimized" in argv and window._tray:
+        window._telemetry.stop()
         window.hide()
     else:
         window.show()

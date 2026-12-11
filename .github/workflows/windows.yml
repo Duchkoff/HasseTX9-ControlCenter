@@ -70,9 +70,12 @@ jobs:
             «Выполнить в любом случае». Для доступа к драйверу ACPI запускайте от имени
             администратора.
 
-            Первый запуск: откройте меню **⋯ → Диагностика** и пришлите JSON — по нему
-            подтверждается протокол и доводится управление железом.
+            Первый запуск: запустите от имени администратора (мосту AcpiBridge нужны права).
+            Крестик скрывает окно в трей; в меню значка — показать окно, автозапуск с
+            системой и полный выход.
 
             Automatic build of `windows/` from `main`. Unsigned, so SmartScreen may warn:
-            More info → Run anyway. Start it as administrator for the ACPI driver.
+            More info → Run anyway. Start it as administrator for the ACPI driver. The
+            close button hides the window into the tray; the tray menu has Show, Start
+            with Windows, and Quit.
           files: dist/HasseTX9ControlCenter.exe

@@ -38,9 +38,10 @@ CMD_SET_FANSPEED_AUTO = 0x69
 SUB_RGB_ZONE_0 = 0xF0000000
 SUB_RGB_BRIGHTNESS = 0xF4000000
 MODE_VALUES = {
+    # The firmware of this one-zone keyboard only knows a plain colour: rainbow
+    # and breathe are painted by the window itself (as the Linux daemon does),
+    # so they must never be sent as an effect command here.
     "static": 0x00000000,
-    "breathe": 0x1002A000,
-    "rainbow": 0x33010000,
 }
 PACKAGE_FAN_TELEMETRY = 0x0C
 PACKAGE_FAN_TABLE = 0x0D

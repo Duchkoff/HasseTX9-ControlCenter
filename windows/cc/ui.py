@@ -14,17 +14,18 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QActionGroup, QColor, QConicalGradient, QFont,
                            QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QRadialGradient)
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFrame,
                                QHBoxLayout, QLabel, QMenu, QMessageBox,
                                QPushButton, QScrollArea, QSizePolicy, QSlider,
-                               QStackedWidget, QToolButton, QVBoxLayout,
-                               QWidget)
+                               QStackedWidget, QSystemTrayIcon, QToolButton,
+                               QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__
+from . import APP_NAME, __version__, startup
 from .hw import Hardware, HardwareError
 from .i18n import NAMES, language, tr
 from .state import load_state, save_state
@@ -208,10 +209,17 @@ def stylesheet(accent, on_accent):
         border: 1px solid rgba(255,255,255,26);
         border-radius: 12px;
         padding: 6px;
+        min-width: 210px;
     }
-    QMenu::item { padding: 7px 30px 7px 14px; border-radius: 7px; color: @TEXT@; }
+    QMenu::item {
+        padding: 8px 36px 8px 16px;
+        min-height: 20px;
+        border-radius: 7px;
+        color: @TEXT@;
+    }
     QMenu::item:selected { background: @SOFT@; }
     QMenu::separator { height: 1px; background: rgba(255,255,255,18); margin: 5px 8px; }
+    QMenu::right-arrow { width: 12px; height: 12px; margin-right: 10px; }
     QToolTip {
         background: #1D1B27;
         color: @TEXT@;
@@ -389,20 +397,21 @@ class Preset(QToolButton):
 class Banner(QFrame):
     """A quiet strip that says why the app is not writing to the keyboard."""
 
-    def __init__(self, text, action_text, on_action, parent=None):
+    def __init__(self, text, action_text=None, on_action=None, parent=None):
         super().__init__(parent)
         self.setObjectName("banner")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 10, 12, 10)
+        lay.setContentsMargins(14, 10, 14, 10)
         lay.setSpacing(12)
         self.label = QLabel(text)
         self.label.setWordWrap(True)
         lay.addWidget(self.label, 1)
-        button = QPushButton(action_text)
-        button.setObjectName("accentBtn")
-        button.setCursor(Qt.PointingHandCursor)
-        button.clicked.connect(lambda: on_action())
-        lay.addWidget(button, 0, Qt.AlignVCenter)
+        if action_text and on_action is not None:
+            button = QPushButton(action_text)
+            button.setObjectName("accentBtn")
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda: on_action())
+            lay.addWidget(button, 0, Qt.AlignVCenter)
 
 
 def card(kind="card", spacing=12, margins=(18, 16, 18, 18)):
@@ -867,7 +876,7 @@ class FanTile(QFrame):
         body.addLayout(top)
 
         row = QHBoxLayout()
-        row.setSpacing(6)
+        row.setSpacing(10)
         self.auto = QPushButton(tr("fans.auto", lang))
         self.manual = QPushButton(tr("fans.manual", lang))
         self.mode_group = QButtonGroup(self)
@@ -964,14 +973,39 @@ class Window(QWidget):
         self._fan_apply.setSingleShot(True)
         self._fan_apply.setInterval(220)
         self._fan_apply.timeout.connect(self._apply_fans)
+        # Rainbow and breathe are painted by the window itself, one hardware
+        # colour at a time.  The timer only runs while the window is visible
+        # and the user has really chosen one of those effects.
+        self._effect = QTimer(self)
+        self._effect.setInterval(90)
+        self._effect.timeout.connect(self._effect_frame)
+        self._effect_t0 = time.time()
+        self._effect_mode = None
+        self._last_frame = None
+        self._armed = False
+        # A wheel drag must not block on the ACPI driver: the colour reaches
+        # the keyboard from this single-shot timer, never from every event.
+        self._color_apply = QTimer(self)
+        self._color_apply.setSingleShot(True)
+        self._color_apply.setInterval(70)
+        self._color_apply.timeout.connect(self._flush_color)
+        self._rgb_apply = QTimer(self)
+        self._rgb_apply.setSingleShot(True)
+        self._rgb_apply.setInterval(70)
+        self._rgb_apply.timeout.connect(self._apply_rgb)
+        self._quitting = False
+        self._tray_hint_shown = False
+        self._tray = None
         self._build()
         self._apply_accent()
+        self._setup_tray()
 
     def tr(self, key):
         return tr(key, self.lang)
 
     # ---- building --------------------------------------------------------
     def _build(self):
+        self._autostart_actions = []
         existing = self.container.layout()
         if existing is not None:
             while existing.count():
@@ -1008,7 +1042,9 @@ class Window(QWidget):
             brand_row.addWidget(image)
         name = QLabel(APP_NAME)
         name.setObjectName("brand")
-        brand_row.addWidget(name)
+        name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        name.setToolTip(APP_NAME)
+        brand_row.addWidget(name, 1)
         brand_row.addStretch(1)
         lay.addWidget(brand, 1)
 
@@ -1052,9 +1088,13 @@ class Window(QWidget):
             action.triggered.connect(lambda _=False, c=code: self.set_language(c))
             group.addAction(action)
         menu.addSeparator()
-        menu.addAction(self.tr("hw.diagnostics"), self.diagnostics)
+        autostart = menu.addAction(self.tr("tray.autostart"))
+        autostart.setCheckable(True)
+        autostart.setChecked(startup.enabled())
+        autostart.triggered.connect(self._toggle_autostart)
+        self._autostart_actions.append(autostart)
         menu.addAction(self.tr("app.about"), self.about)
-        menu.addAction(self.tr("app.quit"), self.close)
+        menu.addAction(self.tr("app.quit"), self._quit)
         menu_button.setMenu(menu)
         right_row.addWidget(menu_button)
         lay.addWidget(right, 1, Qt.AlignRight)
@@ -1089,7 +1129,7 @@ class Window(QWidget):
             text = "%s · %s" % (self.tr("hw.no_protocol"), self.tr("hw.preview_only"))
         else:
             text = "%s · %s" % (self.tr("hw.no_bridge"), self.tr("hw.preview_only"))
-        banner = Banner(text, self.tr("hw.diagnostics"), self.diagnostics)
+        banner = Banner(text)
         banner.setVisible(bool(text))
         return banner
 
@@ -1170,7 +1210,7 @@ class Window(QWidget):
         self.wheel = ColorWheel(200)
         self.wheel.set_color(self.state["rgb"]["color"])
         self.wheel.changed.connect(self._color_changed)
-        self.wheel.committed.connect(self._persist)
+        self.wheel.committed.connect(self._color_committed)
         colour.body.addWidget(self.wheel, 0, Qt.AlignHCenter)
         drag = QLabel(self.tr("rgb.drag"))
         drag.setObjectName("note")
@@ -1358,6 +1398,9 @@ class Window(QWidget):
         self.container = new
         self._build()
         self._apply_accent()
+        if self._tray:
+            self._tray.setToolTip(self.tr("tray.tooltip"))
+            self._refresh_tray_menu()
 
     # ---- actions ---------------------------------------------------------
     def show_page(self, index):
@@ -1367,33 +1410,59 @@ class Window(QWidget):
             button.setChecked(position == index)
 
     def _color_changed(self, color):
+        """A live drag: cheap repaints now, one throttled ACPI write after.
+
+        Re-applying the whole stylesheet and sending two commands on every
+        mouse event is what made the wheel feel stuck; both are moved to the
+        release (``_color_committed``) and to a single-shot timer.
+        """
         self.state["rgb"]["color"] = color.name()
+        self._armed = True
+        self.swatch.set_color(color)
+        self.hex_color.setText(color.name())
+        self.hero_hex.setText(color.name())
+        self.preview.set_state(self.state["rgb"]["color"],
+                               int(self.state["rgb"]["brightness"]),
+                               self.state["rgb"]["mode"],
+                               bool(self.state["rgb"]["on"]))
+        for icon in self.effect_icons.values():
+            icon.set_color(color)
+        self._persist()
+        self._color_apply.start()
+
+    def _color_committed(self):
+        self._color_apply.stop()
         self._apply_accent()
         self._persist()
-        self._apply_rgb()
+        self._flush_color()
 
     def _preset(self, color):
         self.state["rgb"]["color"] = color
+        self._armed = True
+        self._color_apply.stop()
         self.wheel.set_color(QColor(color))
         self._apply_accent()
         self._persist()
-        self._apply_rgb()
+        self._flush_color()
 
     def _power(self, on):
         self.state["rgb"]["on"] = bool(on)
+        self._armed = True
         self._sync_preview()
         self._persist()
         self._apply_rgb()
 
     def _brightness(self, value):
         self.state["rgb"]["brightness"] = int(value)
+        self._armed = True
         self.brightness_value.setText("%d%%" % int(value))
         self._sync_preview()
         self._persist()
-        self._apply_rgb()
+        self._rgb_apply.start()
 
     def _set_mode(self, mode):
         self.state["rgb"]["mode"] = mode
+        self._armed = True
         self._sync_effects()
         self._sync_preview()
         self._persist()
@@ -1441,11 +1510,170 @@ class Window(QWidget):
         if not self.hardware.confirmed:
             return
         rgb = self.state["rgb"]
+        self._armed = True
         try:
-            self.hardware.apply_keyboard(rgb["on"], rgb["brightness"],
-                                         rgb["color"], rgb["mode"])
+            if not rgb["on"] or int(rgb["brightness"]) <= 0:
+                self.hardware.set_brightness(0)
+                self._effect.stop()
+                return
+            if rgb["mode"] == "static":
+                self.hardware.set_color(rgb["color"])
+            self.hardware.set_brightness(int(rgb["brightness"]))
         except HardwareError:
             pass
+        if rgb["mode"] != self._effect_mode:
+            self._effect_mode = rgb["mode"]
+            self._effect_t0 = time.time()
+            self._last_frame = None
+        self._sync_effect_timer()
+
+    def _flush_color(self):
+        """The one place a wheel drag writes a colour to the keyboard."""
+        rgb = self.state["rgb"]
+        if (not self.hardware.confirmed or not rgb["on"]
+                or int(rgb["brightness"]) <= 0 or rgb["mode"] != "static"):
+            return
+        try:
+            self.hardware.set_color(rgb["color"])
+        except HardwareError:
+            pass
+
+    def _effect_color(self):
+        rgb = self.state["rgb"]
+        t = time.time() - self._effect_t0
+        if rgb["mode"] == "rainbow":
+            return QColor.fromHsvF((t * 0.055) % 1.0, 1.0, 1.0).name()
+        base = QColor(rgb["color"])
+        k = 0.3 + 0.7 * (0.5 + 0.5 * math.sin(t * 1.7))
+        return QColor(int(round(base.red() * k)),
+                      int(round(base.green() * k)),
+                      int(round(base.blue() * k))).name()
+
+    def _effect_frame(self):
+        rgb = self.state["rgb"]
+        if (rgb["mode"] not in ("rainbow", "breathe") or not rgb["on"]
+                or int(rgb["brightness"]) <= 0 or not self.hardware.confirmed):
+            self._effect.stop()
+            return
+        color = self._effect_color()
+        if color == self._last_frame:      # the same frame twice is a wasted call
+            return
+        self._last_frame = color
+        try:
+            self.hardware.set_color(color)
+        except HardwareError:
+            self._effect.stop()
+
+    def _sync_effect_timer(self):
+        rgb = self.state["rgb"]
+        should_run = (self._armed and self.hardware.confirmed
+                      and rgb["mode"] in ("rainbow", "breathe")
+                      and bool(rgb["on"]) and int(rgb["brightness"]) > 0
+                      and self.isVisible() and not self.isMinimized())
+        if should_run:
+            if not self._effect.isActive():
+                self._effect.start()
+        else:
+            self._effect.stop()
+
+    # ---- tray and autostart ---------------------------------------------
+    def _setup_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = QIcon(resource("icons", "png", "hassetx9-controlcenter-128.png"))
+        self._tray = QSystemTrayIcon(icon, self)
+        self._tray.setToolTip(self.tr("tray.tooltip"))
+        self._tray_menu = QMenu()
+        self._tray.activated.connect(self._tray_clicked)
+        self._tray.setContextMenu(self._tray_menu)
+        self._refresh_tray_menu()
+        self._tray.show()
+
+    def _refresh_tray_menu(self):
+        if not self._tray:
+            return
+        menu = self._tray_menu
+        menu.clear()
+        menu.addAction(self.tr("tray.show"), self._show_from_tray)
+        autostart = menu.addAction(self.tr("tray.autostart"))
+        autostart.setCheckable(True)
+        autostart.setChecked(startup.enabled())
+        autostart.triggered.connect(self._toggle_autostart)
+        menu.addSeparator()
+        menu.addAction(self.tr("tray.quit"), self._quit)
+
+    def _tray_clicked(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            if self.isVisible() and not self.isMinimized():
+                self.hide()
+            else:
+                self._show_from_tray()
+
+    def _show_from_tray(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        self._sync_effect_timer()
+
+    def _quit(self):
+        self._quitting = True
+        self._save_now()
+        if self._tray:
+            self._tray.hide()
+        QApplication.quit()
+
+    def _toggle_autostart(self, on=False):
+        if not startup.set_enabled(bool(on)):
+            QMessageBox.warning(self, self.tr("tray.autostart"),
+                                self.tr("tray.autostart_failed"))
+        self._sync_autostart_actions()
+        self._refresh_tray_menu()
+
+    def _sync_autostart_actions(self):
+        state = startup.enabled()
+        for action in getattr(self, "_autostart_actions", []):
+            try:
+                action.setChecked(state)
+            except RuntimeError:       # the menu was rebuilt in between
+                pass
+
+    # ---- window events ---------------------------------------------------
+    def closeEvent(self, event):
+        if self._tray and self._tray.isVisible() and not self._quitting:
+            self.hide()
+            event.ignore()
+            if not self._tray_hint_shown:
+                self._tray_hint_shown = True
+                self._tray.showMessage(self.tr("app.name"),
+                                       self.tr("tray.hint"),
+                                       QSystemTrayIcon.Information, 4000)
+            return
+        self._quitting = True
+        self._save_now()
+        event.accept()
+        QApplication.quit()
+
+    def hideEvent(self, event):
+        self._effect.stop()
+        self._telemetry.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._telemetry.isActive():
+            self._telemetry.start(2000)
+        self._sync_effect_timer()
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.WindowStateChange:
+            if self.isMinimized():
+                self._effect.stop()
+                self._telemetry.stop()
+            elif self.isVisible():
+                if not self._telemetry.isActive():
+                    self._telemetry.start(2000)
+                self._sync_effect_timer()
+        super().changeEvent(event)
 
     def _apply_fans(self):
         if not self.hardware.confirmed or not self.state["fans"].get("enabled", True):
@@ -1542,13 +1770,60 @@ class Window(QWidget):
                                            self.tr("app.comment")))
 
 
+def _single_instance():
+    """One window per session: a second launch just brings the first one back."""
+    name = "HasseTX9ControlCenter-%s" % (os.environ.get("USERNAME")
+                                         or os.environ.get("USER") or "user")
+    socket = QLocalSocket()
+    socket.connectToServer(name)
+    if socket.waitForConnected(300):
+        socket.write(b"show")
+        socket.waitForBytesWritten(300)
+        socket.disconnectFromServer()
+        return None
+    server = QLocalServer()
+    if not server.listen(name):
+        QLocalServer.removeServer(name)
+        if not server.listen(name):
+            return None
+    return server
+
+
+def _serve(server, window):
+    while server.hasPendingConnections():
+        connection = server.nextPendingConnection()
+        if connection is None:
+            continue
+        connection.disconnected.connect(connection.deleteLater)
+        window._show_from_tray()
+
+
 def run(argv=None):
-    app = QApplication(argv or sys.argv)
+    argv = list(argv or sys.argv)
+    app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("HasseTX9")
+    app.setQuitOnLastWindowClosed(False)   # closing the window keeps the tray alive
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "HasseTX9.ControlCenter")
+        except Exception:
+            pass
+    icon = resource("icons", "png", "hassetx9-controlcenter-128.png")
+    if os.path.exists(icon):
+        app.setWindowIcon(QIcon(icon))
+    owner = _single_instance()
+    if owner is None:
+        return 0
     hardware = Hardware()
     if hardware.available:
         hardware.check()
     window = Window(hardware)
-    window.show()
+    owner.newConnection.connect(lambda: _serve(owner, window))
+    if "--minimized" in argv and window._tray:
+        window.hide()
+    else:
+        window.show()
     return app.exec()

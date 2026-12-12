@@ -949,6 +949,8 @@ class Window(QWidget):
         self.page = 0
         self._accent = "#7C4DFF"
         self._last_temps = {}
+        self._duties = None            # the last 0..255 duties written to the bridge
+        self._fans_firmware = False    # the firmware, not our curve, is in charge
         self.setObjectName("root")
         self.setWindowTitle(APP_NAME)
         self.resize(1120, 900)
@@ -1472,6 +1474,7 @@ class Window(QWidget):
     def _curve_changed(self, points):
         self.state["fans"]["curve"] = [list(p) for p in points]
         self._persist()
+        self._fan_apply.start()
 
     def _curve_enabled(self, on):
         self.state["fans"]["enabled"] = bool(on)
@@ -1679,23 +1682,48 @@ class Window(QWidget):
                 self._sync_effect_timer()
         super().changeEvent(event)
 
+    @staticmethod
+    def _snap_speed(value):
+        """the firmware moves in steps of about 5%, and 0 means off"""
+        speed = max(0, min(100, int(value)))
+        if speed <= 0:
+            return 0
+        if speed < 25:
+            return 25
+        return int((speed + 2) / 5) * 5
+
     def _apply_fans(self):
-        if not self.hardware.confirmed or not self.state["fans"].get("enabled", True):
+        """Our curve is a duty curve: turn the temperatures into speeds ourselves.
+
+        The bridge also has a "firmware decides" mode, but that one ignores the
+        curve completely, which is why "По кривой" used to do nothing when both
+        fans were on it.  Firmware mode is now only for the curve switch being
+        off.
+        """
+        if not self.hardware.confirmed:
             return
-        configs = self.state["fans"]["fans"]
+        fans = self.state["fans"]
+        configs = fans["fans"]
         try:
-            if all(fan["auto"] for fan in configs):
-                self.hardware.set_fan_auto(0x0F)
+            if not fans.get("enabled", True):
+                if not self._fans_firmware:
+                    self.hardware.set_fan_auto(0x0F)
+                    self._fans_firmware = True
+                    self._duties = None
                 return
+            self._fans_firmware = False
             duties = []
             for index, fan in enumerate(configs[:2]):
-                if fan["auto"]:
+                if fan.get("auto", True):
                     temp = self._last_temps.get(index, 55)
-                    speed = self._curve_speed(temp)
+                    speed = self._snap_speed(self._curve_speed(temp))
                 else:
-                    speed = fan["speed"]
+                    speed = int(fan.get("speed", 45))
                 duties.append(int(max(0, min(100, speed)) * 255 / 100))
-            self.hardware.set_fan_duty(duties + [0, 0])
+            duties += [0, 0]
+            if duties != self._duties:      # the same duty twice is a wasted call
+                self.hardware.set_fan_duty(duties)
+                self._duties = duties
         except HardwareError:
             pass
 
@@ -1723,6 +1751,11 @@ class Window(QWidget):
             tile.update_reading(int(data.get("temp") or 0),
                                 int(data.get("rpm") or 0),
                                 data.get("duty"))
+        # a curve is only a curve if it is followed: re-apply it as the
+        # temperatures move.  The timer runs while the window is open (that is
+        # a user action) and, once something has been changed, in the tray too.
+        if self.state["fans"].get("enabled", True):
+            self._apply_fans()
 
     # ---- dialogs ---------------------------------------------------------
     def diagnostics(self):

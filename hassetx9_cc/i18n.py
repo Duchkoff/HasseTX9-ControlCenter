@@ -81,6 +81,11 @@ RU = {
     "lang.ru": "Русский",
     "lang.en": "English",
     "lang.changed": "Язык переключён",
+    "tray.show": "Показать окно",
+    "tray.autostart": "Запускать с системой",
+    "tray.quit": "Выход",
+    "tray.tooltip": "Подсветка и вентиляторы",
+    "tray.hint": "Свернулось в трей: значок в баре, клик — открыть окно.",
 }
 
 EN = {
@@ -157,6 +162,11 @@ EN = {
     "lang.ru": "Русский",
     "lang.en": "English",
     "lang.changed": "Language switched",
+    "tray.show": "Show window",
+    "tray.autostart": "Start with the system",
+    "tray.quit": "Quit",
+    "tray.tooltip": "Lighting and fans",
+    "tray.hint": "Minimised to the tray: click the icon in the bar to open the window.",
 }
 
 

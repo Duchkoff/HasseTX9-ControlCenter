@@ -1,0 +1,119 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the packer
+        run: pip install --disable-pip-version-check PySide6-Essentials pyinstaller
+
+      - name: Compile
+        run: python -m compileall -q windows
+
+      - name: Build the exe
+        shell: pwsh
+        run: |
+          # PyInstaller's own PySide6 hook asks the Qt library where its plugins
+          # live; on some machines that probe fails and the exe starts without
+          # the "windows" platform plugin.  Shipping the four plugin folders
+          # explicitly makes the build independent of that probe.
+          $plugins = python -c "import PySide6, os; print(os.path.join(os.path.dirname(PySide6.__file__), 'plugins'))"
+          pyinstaller --noconfirm --clean --onefile --windowed `
+            --name HasseTX9ControlCenter `
+            --icon windows/icon.ico `
+            --paths windows `
+            --add-data "icons;icons" `
+            --add-data "$plugins\platforms;PySide6\plugins\platforms" `
+            --add-data "$plugins\styles;PySide6\plugins\styles" `
+            --add-data "$plugins\imageformats;PySide6\plugins\imageformats" `
+            --add-data "$plugins\iconengines;PySide6\plugins\iconengines" `
+            windows/run.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/HasseTX9ControlCenter.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the packer dependencies
+        run: sudo apt-get update && sudo apt-get install -y zstd
+
+      - name: Build the packages
+        run: ./packaging/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums and release notes
+        shell: bash
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cd ..
+          cat > release-body.md <<'EOF'
+          Одна программа и один релиз для Linux и Windows.
+
+          Что нового — в [CHANGELOG.md](https://github.com/Duchkoff/HasseTX9-ControlCenter/blob/main/CHANGELOG.md).
+
+          ## Windows 10/11
+
+          `HasseTX9ControlCenter.exe` — запустить от имени администратора: мосту AcpiBridge
+          нужны права. SmartScreen → «Подробнее» → «Выполнить в любом случае».
+
+          Подсветка, яркость, «Радуга» и «Дыхание», кривая и скорость вентиляторов. Крестик
+          скрывает окно в трей, анимация там продолжается; в меню значка — показать окно,
+          «Запускать с системой» и выход. Настройки живут в `%APPDATA%\HasseTX9CC\state.json`.
+
+          ## Linux
+
+          `.deb`, `.rpm`, `.apk` и пакет Arch — в файлах ниже. Модули `tuxedo-drivers`
+          лежат внутри и собираются через DKMS при установке. Можно и одной командой:
+          `sudo ./install.sh` из репозитория.
+
+          ## Контрольные суммы (sha256)
+
+          ```
+          EOF
+          cat dist/SHA256SUMS.txt >> release-body.md
+          echo '```' >> release-body.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          name: HasseTX9 ControlCenter ${{ github.ref_name }}
+          body_path: release-body.md

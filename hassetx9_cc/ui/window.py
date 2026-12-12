@@ -21,6 +21,7 @@ from gi.repository import Gtk, Adw, Gio, GLib, Gdk  # noqa: E402
 from .. import core, fans, grant, services  # noqa: E402
 from .. import i18n  # noqa: E402
 from ..i18n import tr  # noqa: E402
+from ..tray import Tray  # noqa: E402
 from .widgets import ColorWheel, CurveEditor  # noqa: E402
 
 CSS = """
@@ -1086,7 +1087,9 @@ class MainWindow(Gtk.ApplicationWindow):
         about.connect("activate", self._about)
         self.add_action(about)
         quit_action = Gio.SimpleAction.new("quit", None)
-        quit_action.connect("activate", lambda *_: self.close())
+        # with a tray icon present, closing the window only hides it, so the menu
+        # entry has to ask the application to leave rather than close the window
+        quit_action.connect("activate", lambda *_: self.get_application().quit())
         self.add_action(quit_action)
         lang = Gio.SimpleAction.new_stateful(
             "lang", GLib.VariantType.new("s"), GLib.Variant("s", i18n.preference()))
@@ -1195,15 +1198,55 @@ class MainWindow(Gtk.ApplicationWindow):
 
 
 class App(Adw.Application):
-    def __init__(self, page="keyboard"):
+    def __init__(self, page="keyboard", minimized=False):
         super().__init__(application_id="dev.hassetx9.ControlCenter",
                          flags=Gio.ApplicationFlags.NON_UNIQUE if "--standalone" in os.sys.argv
                          else Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.page = page
         self.win = None
+        self._started_minimized = minimized
+        self._held = False
+        self.tray = None
+        try:
+            self.tray = Tray(self._show, self.quit,
+                             services.autostart_enabled, services.set_autostart,
+                             lambda: tr("app.name"), lambda: tr("tray.tooltip"))
+        except Exception:
+            self.tray = None
+        services.ensure_running()
+        if minimized:
+            # a window-less GtkApplication leaves the main loop at once; hold it
+            # until the tray icon is up or the window has been opened
+            self.hold()
+            self._held = True
         self.connect("activate", self._activate)
 
     def _activate(self, *_):
+        if self._started_minimized:
+            self._started_minimized = False
+            if self.tray is not None:
+                # the icon appears a moment after the name is acquired; if no host
+                # ever takes it, open the window instead of hiding for good
+                GLib.timeout_add(1500, self._minimized_check)
+                return
+        self._show()
+
+    def _minimized_check(self):
+        if self.win is None and not (self.tray is not None and self.tray.active):
+            self._show()
+        return False
+
+    def _show(self, *_):
+        if self._held:
+            self._held = False
+            self.release()
         if self.win is None:
             self.win = MainWindow(self, self.page)
+            self.win.connect("close-request", self._close_requested)
         self.win.present()
+
+    def _close_requested(self, *_):
+        if self.tray is not None and self.tray.active:
+            self.win.hide()
+            return True
+        return False

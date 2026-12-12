@@ -1,7 +1,7 @@
 # Arch Linux / AUR recipe for the standalone app.
 #   makepkg -si
 pkgname=hassetx9-controlcenter
-pkgver=1.3.0
+pkgver=1.4.0
 pkgrel=1
 pkgdesc="Keyboard backlight, effects and per-fan control for Clevo/TUXEDO laptops"
 arch=('any')
@@ -31,5 +31,6 @@ package() {
       "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/hassetx9-controlcenter.png"
   done
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 CHANGELOG.md "$pkgdir/usr/share/doc/$pkgname/CHANGELOG.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

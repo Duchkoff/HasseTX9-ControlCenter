@@ -119,3 +119,48 @@ def uninstall():
         _systemctl("daemon-reload")
     except Exception:
         pass
+
+
+AUTOSTART_DIR = os.path.join(core.HOME, ".config", "autostart")
+AUTOSTART = os.path.join(AUTOSTART_DIR, "hassetx9-controlcenter.desktop")
+
+
+def autostart_text(exe):
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=HasseTX9 ControlCenter\n"
+        "Name[ru]=HasseTX9 ControlCenter\n"
+        "Comment=Keyboard lighting and fans for Clevo/TUXEDO laptops\n"
+        "Comment[ru]=Подсветка клавиатуры и вентиляторы ноутбуков Clevo/TUXEDO\n"
+        "Exec=%s --minimized\n"
+        "Icon=hassetx9-controlcenter\n"
+        "Terminal=false\n"
+        "X-GNOME-Autostart-enabled=true\n" % exe
+    )
+
+
+def autostart_enabled():
+    return os.path.exists(AUTOSTART)
+
+
+def set_autostart(on):
+    """put the window into ~/.config/autostart, where every desktop looks for it"""
+    if on:
+        exe = launcher_path()
+        if not exe:
+            return False
+        try:
+            os.makedirs(AUTOSTART_DIR, exist_ok=True)
+            with open(AUTOSTART, "w") as f:
+                f.write(autostart_text(exe))
+        except Exception:
+            return False
+        return True
+    try:
+        os.unlink(AUTOSTART)
+    except FileNotFoundError:
+        return True
+    except Exception:
+        return False
+    return True

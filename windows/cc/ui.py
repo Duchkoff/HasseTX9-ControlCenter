@@ -974,8 +974,9 @@ class Window(QWidget):
         self._fan_apply.setInterval(220)
         self._fan_apply.timeout.connect(self._apply_fans)
         # Rainbow and breathe are painted by the window itself, one hardware
-        # colour at a time.  The timer only runs while the window is visible
-        # and the user has really chosen one of those effects.
+        # colour at a time.  The timer keeps running in the tray as well -- the
+        # animation is the whole point of hiding the window -- but it never
+        # starts before the user has chosen an effect in this run.
         self._effect = QTimer(self)
         self._effect.setInterval(90)
         self._effect.timeout.connect(self._effect_frame)
@@ -1568,8 +1569,7 @@ class Window(QWidget):
         rgb = self.state["rgb"]
         should_run = (self._armed and self.hardware.confirmed
                       and rgb["mode"] in ("rainbow", "breathe")
-                      and bool(rgb["on"]) and int(rgb["brightness"]) > 0
-                      and self.isVisible() and not self.isMinimized())
+                      and bool(rgb["on"]) and int(rgb["brightness"]) > 0)
         if should_run:
             if not self._effect.isActive():
                 self._effect.start()
@@ -1654,8 +1654,11 @@ class Window(QWidget):
         QApplication.quit()
 
     def hideEvent(self, event):
-        self._effect.stop()
-        self._telemetry.stop()
+        # the window may sit in the tray for hours: keep the effect and the fan
+        # readings going, they are what makes the tray useful
+        self._sync_effect_timer()
+        if not self._armed:
+            self._telemetry.stop()
         super().hideEvent(event)
 
     def showEvent(self, event):
@@ -1667,8 +1670,9 @@ class Window(QWidget):
     def changeEvent(self, event):
         if event.type() == QEvent.WindowStateChange:
             if self.isMinimized():
-                self._effect.stop()
-                self._telemetry.stop()
+                self._sync_effect_timer()
+                if not self._armed:
+                    self._telemetry.stop()
             elif self.isVisible():
                 if not self._telemetry.isActive():
                     self._telemetry.start(2000)

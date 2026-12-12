@@ -139,7 +139,7 @@ def main(argv=None):
 
     from .ui.window import App
     page = "fans" if ("--fans" in args or "--page=fans" in args) else "keyboard"
-    app = App(page)
+    app = App(page, minimized="--minimized" in args)
     return app.run([argv[0]])
 
 

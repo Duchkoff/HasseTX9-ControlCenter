@@ -42,8 +42,8 @@
 Приложение больше не трогает железо само: при запуске ничего не отправляется. Команда
 уходит только тогда, когда вы сами меняете цвет, яркость, эффект или скорость
 вентилятора. Исключение — «Радуга» и «Дыхание»: у этой клавиатуры одна зона, поэтому
-эти эффекты рисует само приложение, посылая по одному цвету примерно 11 раз в секунду,
-и только пока окно открыто. Свернули в трей — команды прекращаются.
+эти эффекты рисует само приложение, посылая по одному цвету примерно 11 раз в секунду.
+Свернули окно в трей — анимация продолжается, пока приложение работает.
 
 Две программы не могут управлять одним и тем же железом без конфликта — включённой
 должна быть только одна панель, иначе они будут перебивать друг друга.
@@ -76,14 +76,15 @@
   рядом, кривая вентиляторов и карточки CPU/GPU с температурой и оборотами.
 - Акцент окна берётся из выбранного цвета подсветки.
 - Изменения уходят в железо только по действию пользователя; при запуске приложение
-  молчит, чтобы не спорить с панелью производителя. «Радуга» и «Дыхание» рисуются
-  приложением, пока окно открыто; в трее анимация останавливается.
+  молчит, чтобы не спорить с панелью производителя. «Радуга» и «Дыхание» рисует само
+  приложение — и в окне, и в трее, пока программа работает.
 - Работа в трее: крестик скрывает окно, меню значка показывает его снова или
-  закрывает программу. Автозапуск с системой — там же, в меню значка.
+  закрывает программу. Автозапуск с системой — там же, в меню значка. Скрытое окно
+  продолжает крутить эффект и обновлять температуры вентиляторов.
 - Русский и английский, переключение в меню **⋮ → Язык** без перезапуска.
 - Настройки — `%APPDATA%\HasseTX9CC\state.json`, формат тот же, что на Linux.
 - `--probe` (скрытый режим) печатает JSON с ответами моста и сохраняет его на рабочий стол.
-- Сборка `.exe` — GitHub Actions (`.github/workflows/windows.yml`), артефакт
+- Сборка `.exe` — GitHub Actions (`.github/workflows/release.yml`), артефакт
   `HasseTX9ControlCenter.exe`; на теге `v*` он прикладывается к общему релизу вместе
   с пакетами Linux.
 - Один `.exe` (~41 МБ), ставить ничего не нужно, рядом лежит только иконка в ресурсах.
@@ -141,11 +142,11 @@ gets an answer.
 The app no longer writes to the hardware on its own: nothing is sent at launch. A command
 leaves only when you move a slider or pick a colour, effect or fan speed. The one
 exception is rainbow and breathe: this keyboard has a single lighting zone, so the app
-paints those effects itself with about 11 colour writes per second, and only while the
-window is open; hiding it in the tray stops the animation. The vendor panel (Game Bar /
+paints those effects itself with about 11 colour writes per second. Hiding the window in
+the tray keeps the animation going, which is the point of the tray. The vendor panel (Game Bar /
 Control Center) writes to the same ACPI bridge, so only one of the two can be in charge
 at a time — otherwise they keep overriding each other.
 
 The close button hides the window into the tray; the tray menu brings it back, quits the
 app, and turns on autostart with Windows. An autostarted instance stays in the tray and
-touches nothing until you act.
+touches nothing until you act; once an effect has been chosen, it keeps animating there.

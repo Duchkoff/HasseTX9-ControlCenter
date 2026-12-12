@@ -8,7 +8,8 @@
   разрешении. Фоновая служба держит эффект и кривую после закрытия окна.
 - **Windows 10/11** — PySide6 с тем же видом. Железо — ACPI `_DSM` через подписанный
   драйвер Insyde **AcpiBridge**, который Windows ставит на `ACPI\CLV0001`. Есть трей и
-  автозапуск; «Радугу» и «Дыхание» рисует окно, пока оно открыто.
+  автозапуск; «Радугу» и «Дыхание» рисует само приложение, в том числе когда окно
+  свёрнуто в трей.
 
 Интерфейс на русском и английском — язык переключается в меню **⋮ → Язык**, а акцент окна
 подстраивается под выбранный цвет подсветки.
@@ -28,6 +29,8 @@
 | Alpine | `*.apk` |
 | Любая Linux | `git clone` и `sudo ./install.sh` |
 
+Что менялось — в [CHANGELOG.md](CHANGELOG.md).
+
 ## Как выглядит
 
 | Linux | Windows |
@@ -40,17 +43,18 @@
 - Колесо цвета, восемь быстрых оттенков, яркость, включение и выключение подсветки.
 - Акцент интерфейса (переключатели, ползунки, выбранные строки) окрашивается в выбранный цвет.
 - Эффекты **Статичный**, **Радуга**, **Дыхание**. У клавиатуры с одной зоной прошивка эффектов
-  не умеет: на Linux радугу и дыхание рисует фоновая служба, на Windows — само окно,
-  пока оно открыто. Свернули в трей — анимация останавливается.
+  не умеет: на Linux радугу и дыхание рисует фоновая служба, на Windows — само окно.
+  Свернули в трей — анимация продолжается.
 - Живой предпросмотр: клавиатура в окне светится выбранным цветом и эффектом.
 - Кривая вентиляторов с редактированием мышью: тянуть точки, двойной клик — добавить,
   правый клик — убрать.
 - Каждый вентилятор отдельно: «По кривой» или «Вручную» со своей скоростью.
 - Всё сохраняется: на Linux — в `~/.config/hassetx9-cc/state.json`, на Windows — в
   `%APPDATA%\HasseTX9CC\state.json`. Формат общий, настройки можно переносить.
-- Трей и автозапуск на Windows: крестик скрывает окно, в меню значка — показать,
-  «Запускать с системой» и выход. Автозапуск стартует в трее и ничего не пишет в железо
-  до первого действия.
+- Трей на обеих системах: крестик скрывает окно, в меню значка — «Показать окно»,
+  «Запускать с системой» и «Выход». Анимация и кривая вентиляторов продолжают работать
+  в трее. На Windows автозапуск стартует в трее и ничего не пишет в железо до первого
+  действия; на Linux настройки, как и раньше, держит фоновая служба.
 - Права на железо на Linux выдаются один раз: кнопка «Разрешить доступ» запускает `pkexec`,
   который кладёт правило udev и одноразовый сервис. Пароль больше не спрашивается.
 - Два языка: русский и английский. Выбор запоминается в `state.json` и переживает
@@ -176,9 +180,10 @@ bind = $mainMod, F10, exec, hassetx9-controlcenter --toggle
 3. SmartScreen → «Подробнее» → «Выполнить в любом случае».
 
 Крестик скрывает окно в трей; показать окно, включить автозапуск и полностью выйти можно
-из меню значка. При автозапуске приложение стартует в трее и ничего не пишет в железо до
-первого действия. Подсветка, яркость, эффекты и вентиляторы проверены на живой машине;
-подробности и протокол — в [`windows/README.md`](windows/README.md).
+из меню значка. В трее «Радуга» и «Дыхание» продолжают светиться, а кривая вентиляторов —
+работать. При автозапуске приложение стартует в трее и ничего не пишет в железо до первого
+действия. Подсветка, яркость, эффекты и вентиляторы проверены на живой машине; подробности
+и протокол — в [`windows/README.md`](windows/README.md).
 
 ## English
 
@@ -202,13 +207,17 @@ The Windows 10/11 build uses PySide6 and looks the same. The hardware goes throu
 ACPI `_DSM` and the signed Insyde **AcpiBridge** driver instead of sysfs and `/dev/tuxedo_io`.
 Download `HasseTX9ControlCenter.exe` from the [latest release](https://github.com/Duchkoff/HasseTX9-ControlCenter/releases/latest)
 and run it as administrator; SmartScreen → More info → Run anyway. The close button hides the
-window into the tray, where Show, Start with Windows, and Quit live. Rainbow and breathe are
-animated by the window while it is open, and stop when it is hidden.
+window into the tray, where Show, Start with Windows, and Quit live. Rainbow and breathe keep
+glowing in the tray, and the fan curve keeps working; an autostarted instance still touches
+nothing until you act.
 
 Install Linux with one command: `sudo ./install.sh` (it installs GTK4/libadwaita, DKMS, the kernel
 headers, builds the bundled tuxedo modules, installs the app and the access rule), or with the
 package for your distribution — the modules are inside it and DKMS builds them on install.
 `./install.sh --user` keeps everything in `~/.local`. CLI: `--off`, `--on`, `--toggle`,
-`--color`, `--brightness`, `--mode`, `--fans`, `--daemon`, `--grant`, `--install-driver`.
+`--color`, `--brightness`, `--mode`, `--fans`, `--minimized`, `--daemon`, `--grant`,
+`--install-driver`. The close button hides the window into the tray (a StatusNotifierItem
+icon, so Waybar, Quickshell, KDE and the GNOME extension all show it); the tray menu has
+Show, Start with the system, and Quit.
 
 MIT.
